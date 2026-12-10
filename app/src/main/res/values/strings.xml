@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">mdmeu</string>
+    <string name="device_admin_description">Controlador Device Owner de mdmeu para gestionar políticas de seguridad, modo quiosco, bloqueo de dispositivo y restricciones de aplicaciones.</string>
+    <string name="screen_capture_accessibility_description">Servicio gestionado de supervisión y captura para verificar el cumplimiento de políticas y límites de tiempo en aplicaciones activas.</string>
+    <string name="sync_channel_name">Sincronización Device Owner</string>
+    <string name="sync_channel_description">Mantiene activas las políticas, reportes de cumplimiento y sincronización del dispositivo.</string>
+    <string name="sync_notification_title">mdmeu activo</string>
+    <string name="sync_notification_text">Protección Device Owner y supervisión de políticas en ejecución.</string>
+    <string name="home_title">Dispositivo Gestionado</string>
+    <string name="status_owner_active">Device Owner Activo</string>
+    <string name="status_admin_only">Administrador Activo</string>
+    <string name="status_preview_mode">Modo Vista Previa</string>
+    <string name="btn_chat_parent">Mensajes con Tutor</string>
+    <string name="btn_parent_settings">Ajustes de Administrador</string>
+</resources>

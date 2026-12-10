@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <style name="AppTheme" parent="Theme.mdmeu" />
+
+    <style name="Theme.mdmeu" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:colorPrimary">@color/pg_accent</item>
+        <item name="android:colorBackground">@color/pg_bg</item>
+        <item name="android:windowBackground">@color/pg_bg</item>
+        <item name="android:statusBarColor">@color/pg_bg</item>
+        <item name="android:navigationBarColor">@color/pg_bg</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:forceDarkAllowed" tools:targetApi="q">false</item>
+    </style>
+</resources>

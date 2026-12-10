@@ -1,0 +1,6 @@
+{
+  "name": "mdmeu",
+  "description": "Controlador Device Owner MDM y modo quiosco con políticas de seguridad, bloqueo remoto, control de aplicaciones y límites de tiempo.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
