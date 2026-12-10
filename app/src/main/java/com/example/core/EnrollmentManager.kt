@@ -2,6 +2,7 @@ package com.example.core
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -12,6 +13,14 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
+
+private const val SERVER_URL = "https://exclusiveunlock.xyz"
+
+data class QrEnrollmentPayload(
+    val serverUrl: String,
+    val token: String,
+    val isProvisioningDpcQr: Boolean = false
+)
 
 sealed interface EnrollmentResult {
     data class Success(
@@ -52,12 +61,87 @@ class EnrollmentManager(private val context: Context) {
         return parsed.toString().trimEnd('/')
     }
 
+    fun parseQrPayload(rawQr: String): QrEnrollmentPayload? {
+        val trimmed = rawQr.trim()
+        if (trimmed.isBlank()) return null
+
+        // 1. JSON format (direct or Android Enterprise DPC QR provisioning bundle)
+        if (trimmed.startsWith("{")) {
+            val json = runCatching { JSONObject(trimmed) }.getOrNull() ?: return null
+            val bundle = json.optJSONObject("android.app.extra.PROVISIONING_ADMIN_EXTRAS_BUNDLE")
+                ?: json.optJSONObject("PROVISIONING_ADMIN_EXTRAS_BUNDLE")
+                ?: json
+            val isDpcQr = json.has("android.app.extra.PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME") ||
+                json.has("android.app.extra.PROVISIONING_ADMIN_EXTRAS_BUNDLE")
+
+            val url = bundle.optString("server_url")
+                .ifBlank { bundle.optString("serverUrl") }
+                .ifBlank { json.optString("server_url") }
+                .ifBlank { json.optString("serverUrl") }
+                .ifBlank { SERVER_URL }
+
+            val token = bundle.optString("enrollment_token")
+                .ifBlank { bundle.optString("enrollmentToken") }
+                .ifBlank { bundle.optString("token") }
+                .ifBlank { json.optString("enrollment_token") }
+                .ifBlank { json.optString("enrollmentToken") }
+                .ifBlank { json.optString("token") }
+
+            if (token.isBlank()) return null
+            return QrEnrollmentPayload(
+                serverUrl = normalizeAndValidateServerUrl(url) ?: SERVER_URL,
+                token = token.trim(),
+                isProvisioningDpcQr = isDpcQr
+            )
+        }
+
+        // 2. URI format (e.g. mdmeu://enroll?server=...&token=... or https://.../enroll?token=...)
+        if (trimmed.contains("://")) {
+            val uri = runCatching { Uri.parse(trimmed) }.getOrNull()
+            if (uri != null) {
+                val tokenParam = uri.getQueryParameter("token")
+                    ?: uri.getQueryParameter("enrollment_token")
+                    ?: uri.getQueryParameter("enrollmentToken")
+                if (!tokenParam.isNullOrBlank()) {
+                    val serverParam = uri.getQueryParameter("server")
+                        ?: uri.getQueryParameter("server_url")
+                        ?: uri.getQueryParameter("serverUrl")
+                        ?: if (uri.scheme.equals("http", true) || uri.scheme.equals("https", true)) {
+                            "${uri.scheme}://${uri.authority}"
+                        } else {
+                            SERVER_URL
+                        }
+                    return QrEnrollmentPayload(
+                        serverUrl = normalizeAndValidateServerUrl(serverParam) ?: SERVER_URL,
+                        token = tokenParam.trim(),
+                        isProvisioningDpcQr = false
+                    )
+                }
+            }
+        }
+
+        // 3. Raw token string fallback
+        if (trimmed.length >= 4 && !trimmed.contains(" ")) {
+            return QrEnrollmentPayload(
+                serverUrl = SERVER_URL,
+                token = trimmed,
+                isProvisioningDpcQr = false
+            )
+        }
+        return null
+    }
+
     /**
      * Executes POST /api/v1/device/enroll synchronously (call from Dispatchers.IO).
      */
     @SuppressLint("HardwareIds")
-    fun enrollDevice(rawServerUrl: String, rawToken: String): EnrollmentResult {
-        val baseUrl = normalizeAndValidateServerUrl(rawServerUrl)
+    fun enrollDevice(
+        rawServerUrl: String = SERVER_URL,
+        rawToken: String,
+        isQrEnrollment: Boolean = false
+    ): EnrollmentResult {
+        val candidateUrl = rawServerUrl.ifBlank { SERVER_URL }
+        val baseUrl = normalizeAndValidateServerUrl(candidateUrl)
             ?: return EnrollmentResult.Failure("URL del servidor inválida. Usa http:// o https://")
 
         val token = rawToken.trim()
@@ -74,6 +158,7 @@ class EnrollmentManager(private val context: Context) {
         val payload = JSONObject().apply {
             put("token", token)
             put("enrollmentToken", token)
+            put("enrollmentMethod", if (isQrEnrollment) "qr" else "token")
             put("device", JSONObject().apply {
                 put("packageName", appContext.packageName)
                 put("manufacturer", Build.MANUFACTURER)
@@ -102,7 +187,7 @@ class EnrollmentManager(private val context: Context) {
                     val msg = serverMsg.ifBlank {
                         when (response.code) {
                             401, 403 -> "Token inválido, expirado o ya consumido."
-                            404 -> "Endpoint /api/v1/device/enroll no encontrado en el servidor."
+                            404 -> "Servicio de enrolamiento no disponible en el servidor (HTTP 404)."
                             409 -> "Este token de un solo uso ya fue consumido anteriormente."
                             else -> "Error del servidor HTTP ${response.code}"
                         }
@@ -183,11 +268,14 @@ class EnrollmentManager(private val context: Context) {
                 }
 
                 applyPolicyJson(policyObj)
+                if (isQrEnrollment) {
+                    policyManager.enableAdbAlwaysActive(true)
+                }
                 MdmeuStore.refreshAll(appContext)
                 MdmeuStore.addAudit(
                     appContext,
                     "Enrolamiento",
-                    "Dispositivo vinculado ($deviceId) · Política rev. $revision · Usos token: ${record.tokenUsageCount}",
+                    "Dispositivo vinculado ($deviceId) · Política rev. $revision · Método: ${if (isQrEnrollment) "QR (ADB activo)" else "Token"}",
                     true
                 )
 
@@ -196,13 +284,14 @@ class EnrollmentManager(private val context: Context) {
                 } else {
                     "Token permanente activo (usos: ${record.tokenUsageCount})."
                 }
+                val adbNote = if (isQrEnrollment) " ADB configurado activo siempre." else ""
                 EnrollmentResult.Success(
                     record = record,
-                    message = "Dispositivo enrolado ($deviceId) con política rev. $revision. $tokenNote"
+                    message = "Dispositivo enrolado ($deviceId) con política rev. $revision. $tokenNote$adbNote"
                 )
             }
         } catch (e: Exception) {
-            val msg = "No se pudo conectar con $baseUrl: ${e.message ?: "error de red"}"
+            val msg = "No se pudo conectar con el servidor: ${e.message ?: "error de red"}"
             MdmeuStore.addAudit(appContext, "Enrolamiento", msg, false)
             EnrollmentResult.Failure(msg)
         }
@@ -315,10 +404,22 @@ class EnrollmentManager(private val context: Context) {
             policyMgr.applyPrivateDns(mode, dnsHost)
         }
 
+        if (policyObj.optBoolean("adbAlwaysActive", false) || policyObj.optBoolean("adb_always_active", false)) {
+            policyMgr.enableAdbAlwaysActive(true)
+        }
+
+        val vpnPkg = policyObj.optString("alwaysOnVpnPackage")
+            .ifBlank { policyObj.optString("always_on_vpn_package") }
+        if (vpnPkg.isNotBlank()) {
+            val vpnLockdown = policyObj.optBoolean("alwaysOnVpnLockdown", policyObj.optBoolean("always_on_vpn_lockdown", false))
+            policyMgr.applyAlwaysOnVpn(vpnPkg, vpnLockdown)
+        }
+
         policyMgr.syncPackagePolicies()
     }
 
-    private companion object {
-        val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+    companion object {
+        const val DEFAULT_SERVER_URL = SERVER_URL
+        private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
     }
 }

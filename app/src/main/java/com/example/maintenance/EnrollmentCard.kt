@@ -74,9 +74,6 @@ fun EnrollmentCard(state: MdmeuUiState) {
     val enrollmentManager = remember { EnrollmentManager(context) }
 
     val record = state.enrollment
-    var serverUrlInput by remember(record?.serverUrl) {
-        mutableStateOf(record?.serverUrl ?: "")
-    }
     var tokenInput by remember { mutableStateOf("") }
     var showToken by remember { mutableStateOf(false) }
     var isEnrolling by remember { mutableStateOf(false) }
@@ -146,12 +143,6 @@ fun EnrollmentCard(state: MdmeuUiState) {
                             fontWeight = FontWeight.Medium
                         )
                         Text(
-                            text = "Servidor: ${record.serverUrl}",
-                            fontFamily = JetBrainsMonoFamily,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
                             text = "Política guardada: Revisión ${record.policyRevision} · Usos token: ${record.tokenUsageCount}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -219,23 +210,6 @@ fun EnrollmentCard(state: MdmeuUiState) {
             }
 
             if (showReenrollForm) {
-                Text(
-                    text = "Envía POST /api/v1/device/enroll para validar el token, recibir la credencial única y guardar la política (rev. 1+) en la bóveda cifrada.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                OutlinedTextField(
-                    value = serverUrlInput,
-                    onValueChange = { serverUrlInput = it },
-                    label = { Text("URL del servidor MDM") },
-                    placeholder = { Text("https://mdm.tu-dominio.com") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("enroll_server_url_input")
-                )
 
                 OutlinedTextField(
                     value = tokenInput,
@@ -273,7 +247,10 @@ fun EnrollmentCard(state: MdmeuUiState) {
                             resultBanner = null
                             scope.launch {
                                 val res = withContext(Dispatchers.IO) {
-                                    enrollmentManager.enrollDevice(serverUrlInput, tokenInput)
+                                    enrollmentManager.enrollDevice(
+                                        rawServerUrl = EnrollmentManager.DEFAULT_SERVER_URL,
+                                        rawToken = tokenInput
+                                    )
                                 }
                                 isEnrolling = false
                                 when (res) {

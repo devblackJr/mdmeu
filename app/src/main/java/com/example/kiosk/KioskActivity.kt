@@ -1,9 +1,11 @@
 package com.example.kiosk
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import android.widget.Toast
+import androidx.lifecycle.lifecycleScope
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -35,7 +37,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Block
-import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
@@ -80,7 +81,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.BlacklistAction
-import com.example.core.ChatSender
+import com.example.core.EnrollmentManager
+import com.example.core.EnrollmentResult
 import com.example.core.ExtensionStatus
 import com.example.core.ManagedAppRule
 import com.example.core.MdmeuStore
@@ -92,8 +94,8 @@ import com.example.core.ReportWorker
 import com.example.core.TimeLimitWorker
 import com.example.maintenance.AdminActivity
 import com.example.ui.components.AppIconImage
-import com.example.ui.components.ChatScreen
 import com.example.ui.components.PinPadScreen
+import com.example.ui.components.QrScannerScreen
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.MdmeuTheme
 import com.example.ui.theme.PgAccent
@@ -109,13 +111,16 @@ import com.example.ui.theme.PgOnAccentTile
 import com.example.ui.theme.PgSurface
 import com.example.ui.theme.PgWarn
 import com.example.ui.theme.PgWarnSoft
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private enum class KioskScreenMode {
     HOME,
-    CHAT,
     PIN_AUTH_ADMIN,
     PIN_SETUP_ADMIN,
-    PIN_UNLOCK_DEVICE
+    PIN_UNLOCK_DEVICE,
+    QR_SCANNER
 }
 
 class KioskActivity : ComponentActivity() {
@@ -151,19 +156,11 @@ class KioskActivity : ComponentActivity() {
                 var screenMode by remember { mutableStateOf(KioskScreenMode.HOME) }
                 var extensionDialogApp by remember { mutableStateOf<ManagedAppRule?>(null) }
                 var showGenericExtensionDialog by remember { mutableStateOf(false) }
+                var qrStatusBanner by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+                var isEnrollingQr by remember { mutableStateOf(false) }
+                val enrollmentManager = remember { EnrollmentManager(this) }
 
                 when {
-                    uiState.isDeviceLocked && screenMode == KioskScreenMode.CHAT -> {
-                        ChatScreen(
-                            messages = uiState.chatMessages,
-                            isAdminSender = false,
-                            onSendMessage = { text ->
-                                MdmeuStore.addChatMessage(this, ChatSender.USER, text)
-                            },
-                            onQuickExtensionRequest = { showGenericExtensionDialog = true },
-                            onBack = { screenMode = KioskScreenMode.HOME }
-                        )
-                    }
                     uiState.isDeviceLocked && screenMode == KioskScreenMode.PIN_UNLOCK_DEVICE -> {
                         PinPadScreen(
                             isSetupMode = !pinAuthManager.isPinConfigured(),
@@ -178,19 +175,46 @@ class KioskActivity : ComponentActivity() {
                     uiState.isDeviceLocked -> {
                         DeviceLockOverlay(
                             reason = uiState.lockReason,
-                            onOpenChat = { screenMode = KioskScreenMode.CHAT },
                             onUnlockWithPin = { screenMode = KioskScreenMode.PIN_UNLOCK_DEVICE }
                         )
                     }
-                    screenMode == KioskScreenMode.CHAT -> {
-                        ChatScreen(
-                            messages = uiState.chatMessages,
-                            isAdminSender = false,
-                            onSendMessage = { text ->
-                                MdmeuStore.addChatMessage(this, ChatSender.USER, text)
+                    screenMode == KioskScreenMode.QR_SCANNER -> {
+                        QrScannerScreen(
+                            onQrDetected = { rawQr ->
+                                screenMode = KioskScreenMode.HOME
+                                val parsed = enrollmentManager.parseQrPayload(rawQr)
+                                if (parsed == null) {
+                                    qrStatusBanner = false to "Código QR inválido o sin token de enrolamiento."
+                                } else {
+                                    isEnrollingQr = true
+                                    qrStatusBanner = null
+                                    lifecycleScope.launch {
+                                        val res = withContext(Dispatchers.IO) {
+                                            enrollmentManager.enrollDevice(
+                                                rawServerUrl = parsed.serverUrl,
+                                                rawToken = parsed.token,
+                                                isQrEnrollment = true
+                                            )
+                                        }
+                                        isEnrollingQr = false
+                                        qrStatusBanner = when (res) {
+                                            is EnrollmentResult.Success -> true to res.message
+                                            is EnrollmentResult.Failure -> false to res.message
+                                        }
+                                    }
+                                }
                             },
-                            onQuickExtensionRequest = { showGenericExtensionDialog = true },
-                            onBack = { screenMode = KioskScreenMode.HOME }
+                            onCancel = { screenMode = KioskScreenMode.HOME }
+                        )
+                    }
+                    !uiState.isDeviceOwner -> {
+                        // Manual install / unprovisioned gate: show only DNS, VPN, Token enrollment & QR scanner
+                        UnprovisionedSetupScreen(
+                            state = uiState,
+                            policy = policy,
+                            qrStatusBanner = qrStatusBanner,
+                            isEnrollingQr = isEnrollingQr,
+                            onOpenQrScanner = { screenMode = KioskScreenMode.QR_SCANNER }
                         )
                     }
                     screenMode == KioskScreenMode.PIN_AUTH_ADMIN || screenMode == KioskScreenMode.PIN_SETUP_ADMIN -> {
@@ -228,7 +252,6 @@ class KioskActivity : ComponentActivity() {
                                 }
                             },
                             onRequestExtension = { showGenericExtensionDialog = true },
-                            onOpenChat = { screenMode = KioskScreenMode.CHAT },
                             onOpenAdminSettings = {
                                 screenMode = if (pinAuthManager.isPinConfigured()) {
                                     KioskScreenMode.PIN_AUTH_ADMIN
@@ -306,7 +329,6 @@ private fun KioskHomeScreen(
     blockedNoticePackage: String?,
     onLaunchApp: (ManagedAppRule) -> Unit,
     onRequestExtension: () -> Unit,
-    onOpenChat: () -> Unit,
     onOpenAdminSettings: () -> Unit
 ) {
     val activeRestrictionsCount = state.restrictions.count { it.enabled }
@@ -339,39 +361,16 @@ private fun KioskHomeScreen(
                         .navigationBarsPadding()
                         .padding(horizontal = 16.dp, vertical = 12.dp)
                 ) {
-                    Row(
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .widthIn(max = 600.dp)
-                            .align(Alignment.CenterHorizontally),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            .align(Alignment.CenterHorizontally)
                     ) {
-                        OutlinedButton(
-                            onClick = onOpenChat,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(52.dp)
-                                .testTag("btn_chat_parent"),
-                            shape = RoundedCornerShape(16.dp),
-                            border = BorderStroke(1.dp, PgLine)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.ChatBubbleOutline,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Mensajes",
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
                         Button(
                             onClick = onOpenAdminSettings,
                             modifier = Modifier
-                                .weight(1.3f)
+                                .fillMaxWidth()
                                 .height(52.dp)
                                 .testTag("btn_parent_settings"),
                             shape = RoundedCornerShape(16.dp),
@@ -527,35 +526,11 @@ private fun KioskHeroCard(
     activeRestrictionsCount: Int,
     blockedAppsCount: Int
 ) {
-    val pillBg: Color
-    val dotColor: Color
-    val pillTextColor: Color
-    val statusLabel: String
-    val statusSummary: String
-
-    when {
-        state.isDeviceOwner -> {
-            pillBg = PgOkSoft
-            dotColor = PgOk
-            pillTextColor = PgOk
-            statusLabel = "Device Owner Activo"
-            statusSummary = "Control MDM completo activo · Políticas, Blacklist y DNS Privado en vigor."
-        }
-        state.isAdminActive -> {
-            pillBg = PgWarnSoft
-            dotColor = PgWarn
-            pillTextColor = PgWarn
-            statusLabel = "Administrador Activo"
-            statusSummary = "Admin activo. Provisiona Device Owner vía ADB o QR para control completo."
-        }
-        else -> {
-            pillBg = PgAccentSoft
-            dotColor = PgAccent
-            pillTextColor = PgAccent
-            statusLabel = "Modo Vista Previa"
-            statusSummary = "Configura políticas, Blacklist y DNS Privado antes o después de aprovisionar."
-        }
-    }
+    val enrolled = state.enrollment != null
+    val pillBg = if (enrolled) PgOkSoft else PgWarnSoft
+    val dotColor = if (enrolled) PgOk else PgWarn
+    val pillTextColor = if (enrolled) PgOk else PgWarn
+    val enrollmentStatusLabel = state.enrollment?.let { "Enrolado · Rev. ${it.policyRevision}" } ?: "Sin enrolar"
 
     Card(
         shape = RoundedCornerShape(26.dp),
@@ -615,7 +590,7 @@ private fun KioskHeroCard(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = statusLabel,
+                                text = enrollmentStatusLabel,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = pillTextColor,
                                 fontWeight = FontWeight.Bold
@@ -629,7 +604,7 @@ private fun KioskHeroCard(
                             shape = RoundedCornerShape(999.dp)
                         ) {
                             Text(
-                                text = state.enrollment?.let { "Rev.${it.policyRevision}" } ?: "Local",
+                                text = if (state.adbAlwaysActive) "ADB" else "DO",
                                 fontFamily = JetBrainsMonoFamily,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = PgOnAccent,
@@ -652,27 +627,34 @@ private fun KioskHeroCard(
                         Spacer(modifier = Modifier.width(8.dp))
                         Icon(
                             imageVector = Icons.Rounded.Shield,
-                            contentDescription = "Escudo mdmeu",
+                            contentDescription = "Escudo MDMEU",
                             tint = PgOnAccent,
                             modifier = Modifier.size(26.dp)
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
                 Text(
-                    text = "mdmeu · Dispositivo Gestionado",
+                    text = "MDMEU",
                     style = MaterialTheme.typography.headlineMedium,
-                    color = PgOnAccent
+                    color = PgOnAccent,
+                    fontWeight = FontWeight.Bold
                 )
-                Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = statusSummary,
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = "Device Owner",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = PgOnAccentMuted
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE}",
+                    fontFamily = JetBrainsMonoFamily,
+                    style = MaterialTheme.typography.labelSmall,
                     color = PgOnAccentMuted
                 )
 
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1034,7 +1016,6 @@ private fun ManagedAppRowCard(
 @Composable
 private fun DeviceLockOverlay(
     reason: String,
-    onOpenChat: () -> Unit,
     onUnlockWithPin: () -> Unit
 ) {
     BackHandler { }
@@ -1089,20 +1070,6 @@ private fun DeviceLockOverlay(
                 Icon(imageVector = Icons.Rounded.LockOpen, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("Desbloquear con PIN")
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-            OutlinedButton(
-                onClick = onOpenChat,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .testTag("lock_screen_chat_button"),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
-            ) {
-                Icon(imageVector = Icons.Rounded.ChatBubbleOutline, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Enviar mensaje al tutor")
             }
         }
     }

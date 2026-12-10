@@ -48,15 +48,6 @@ data class TimeExtensionRequest(
     val timestampMs: Long
 )
 
-enum class ChatSender { USER, ADMIN, SYSTEM }
-
-data class ChatMessage(
-    val id: String,
-    val sender: ChatSender,
-    val text: String,
-    val timestampMs: Long
-)
-
 data class AuditEvent(
     val id: String,
     val category: String,
@@ -94,10 +85,13 @@ data class MdmeuUiState(
     val managedApps: List<ManagedAppRule> = emptyList(),
     val manualBlacklistPackages: List<String> = emptyList(),
     val extensionRequests: List<TimeExtensionRequest> = emptyList(),
-    val chatMessages: List<ChatMessage> = emptyList(),
     val auditLogs: List<AuditEvent> = emptyList(),
     val pinConfigured: Boolean = false,
-    val enrollment: EnrolledDeviceRecord? = null
+    val enrollment: EnrolledDeviceRecord? = null,
+    val adbAlwaysActive: Boolean = false,
+    val vpnActive: Boolean = false,
+    val alwaysOnVpnPackage: String = "",
+    val alwaysOnVpnLockdown: Boolean = false
 )
 
 object MdmeuStore {
@@ -119,9 +113,11 @@ object MdmeuStore {
     private const val KEY_LIMITS_JSON = "app_limits_json"
     private const val KEY_USAGE_JSON = "app_usage_json"
     private const val KEY_EXTENSIONS_JSON = "extensions_json"
-    private const val KEY_CHAT_JSON = "chat_json"
     private const val KEY_AUDIT_JSON = "audit_json"
     private const val KEY_RESTRICTIONS_PREFIX = "restr_"
+    private const val KEY_ADB_ALWAYS_ACTIVE = "adb_always_active"
+    private const val KEY_ALWAYS_ON_VPN_PKG = "always_on_vpn_pkg"
+    private const val KEY_ALWAYS_ON_VPN_LOCKDOWN = "always_on_vpn_lockdown"
 
     private val _state = MutableStateFlow(MdmeuUiState())
     val state: StateFlow<MdmeuUiState> = _state.asStateFlow()
@@ -221,7 +217,6 @@ object MdmeuStore {
         val apps = loadManagedApps(appCtx, p)
         val manualBlacklist = (p.getStringSet(KEY_MANUAL_BLACKLIST, emptySet()) ?: emptySet()).sorted()
         val extensions = loadExtensions(p)
-        val chat = loadChat(p)
         val audits = loadAudits(p)
         val enrollment = EncryptedVault(appCtx).readEnrollment()
 
@@ -278,10 +273,13 @@ object MdmeuStore {
             managedApps = apps,
             manualBlacklistPackages = manualBlacklist,
             extensionRequests = extensions,
-            chatMessages = chat,
             auditLogs = audits,
             pinConfigured = pinMgr.isPinConfigured(),
-            enrollment = enrollment
+            enrollment = enrollment,
+            adbAlwaysActive = p.getBoolean(KEY_ADB_ALWAYS_ACTIVE, false),
+            vpnActive = policy.isVpnTransportActive(),
+            alwaysOnVpnPackage = p.getString(KEY_ALWAYS_ON_VPN_PKG, "") ?: "",
+            alwaysOnVpnLockdown = p.getBoolean(KEY_ALWAYS_ON_VPN_LOCKDOWN, false)
         )
     }
 
@@ -305,10 +303,42 @@ object MdmeuStore {
                 batteryPercent = readBatteryPercent(appCtx),
                 networkStatus = policy.readNetworkSummary(),
                 pinConfigured = pinMgr.isPinConfigured(),
-                enrollment = enrollment
+                enrollment = enrollment,
+                adbAlwaysActive = p.getBoolean(KEY_ADB_ALWAYS_ACTIVE, false),
+                vpnActive = policy.isVpnTransportActive(),
+                alwaysOnVpnPackage = p.getString(KEY_ALWAYS_ON_VPN_PKG, "") ?: "",
+                alwaysOnVpnLockdown = p.getBoolean(KEY_ALWAYS_ON_VPN_LOCKDOWN, false)
             )
         }
     }
+
+    fun saveAdbAlwaysActive(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_ADB_ALWAYS_ACTIVE, enabled).apply()
+        _state.update { it.copy(adbAlwaysActive = enabled) }
+    }
+
+    fun isAdbAlwaysActive(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_ADB_ALWAYS_ACTIVE, false)
+
+    fun saveAlwaysOnVpn(context: Context, packageName: String, lockdown: Boolean) {
+        prefs(context).edit()
+            .putString(KEY_ALWAYS_ON_VPN_PKG, packageName)
+            .putBoolean(KEY_ALWAYS_ON_VPN_LOCKDOWN, lockdown)
+            .apply()
+        _state.update {
+            it.copy(
+                alwaysOnVpnPackage = packageName,
+                alwaysOnVpnLockdown = lockdown,
+                vpnActive = PolicyManager(context).isVpnTransportActive()
+            )
+        }
+    }
+
+    fun getAlwaysOnVpnPackage(context: Context): String =
+        prefs(context).getString(KEY_ALWAYS_ON_VPN_PKG, "") ?: ""
+
+    fun isAlwaysOnVpnLockdown(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_ALWAYS_ON_VPN_LOCKDOWN, false)
 
     fun savePrivateDnsConfig(
         context: Context,
@@ -573,11 +603,6 @@ object MdmeuStore {
         current.add(0, req)
         saveExtensions(p, current)
         _state.update { it.copy(extensionRequests = current) }
-        addChatMessage(
-            context,
-            ChatSender.USER,
-            "Solicitud de +$minutes min para $appLabel: ${req.reason}"
-        )
         addAudit(context, "Límites", "Solicitud de +$minutes min para $appLabel", true)
     }
 
@@ -618,27 +643,8 @@ object MdmeuStore {
         }
         if (resolvedApp.isNotBlank()) {
             val verb = if (approved) "aprobada (+$resolvedMins min)" else "denegada"
-            addChatMessage(context, ChatSender.ADMIN, "Extensión para $resolvedApp $verb.")
             addAudit(context, "Límites", "Solicitud para $resolvedApp $verb", true)
         }
-    }
-
-    fun addChatMessage(context: Context, sender: ChatSender, text: String) {
-        val trimmed = text.trim()
-        if (trimmed.isEmpty()) return
-        val p = prefs(context)
-        val list = loadChat(p).toMutableList()
-        list.add(
-            ChatMessage(
-                id = "msg_${System.currentTimeMillis()}_${list.size}",
-                sender = sender,
-                text = trimmed,
-                timestampMs = System.currentTimeMillis()
-            )
-        )
-        val bounded = if (list.size > 100) list.takeLast(100) else list
-        saveChat(p, bounded)
-        _state.update { it.copy(chatMessages = bounded) }
     }
 
     fun addAudit(context: Context, category: String, message: String, isSuccess: Boolean = true) {
@@ -766,49 +772,6 @@ object MdmeuStore {
             })
         }
         p.edit().putString(KEY_EXTENSIONS_JSON, arr.toString()).apply()
-    }
-
-    private fun loadChat(p: SharedPreferences): List<ChatMessage> {
-        val raw = p.getString(KEY_CHAT_JSON, null)
-        if (raw == null) {
-            return listOf(
-                ChatMessage(
-                    id = "msg_welcome",
-                    sender = ChatSender.SYSTEM,
-                    text = "Canal directo con el tutor o administrador MDM. Puedes solicitar más tiempo o acceso a una aplicación.",
-                    timestampMs = System.currentTimeMillis()
-                )
-            )
-        }
-        return runCatching {
-            val arr = JSONArray(raw)
-            buildList {
-                for (i in 0 until arr.length()) {
-                    val o = arr.getJSONObject(i)
-                    add(
-                        ChatMessage(
-                            id = o.getString("id"),
-                            sender = ChatSender.valueOf(o.optString("sender", "USER")),
-                            text = o.getString("text"),
-                            timestampMs = o.optLong("timestampMs", 0L)
-                        )
-                    )
-                }
-            }
-        }.getOrDefault(emptyList())
-    }
-
-    private fun saveChat(p: SharedPreferences, list: List<ChatMessage>) {
-        val arr = JSONArray()
-        list.forEach { msg ->
-            arr.put(JSONObject().apply {
-                put("id", msg.id)
-                put("sender", msg.sender.name)
-                put("text", msg.text)
-                put("timestampMs", msg.timestampMs)
-            })
-        }
-        p.edit().putString(KEY_CHAT_JSON, arr.toString()).apply()
     }
 
     private fun loadAudits(p: SharedPreferences): List<AuditEvent> {

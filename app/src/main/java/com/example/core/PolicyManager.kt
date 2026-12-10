@@ -44,7 +44,7 @@ class PolicyManager(private val context: Context) {
             MdmeuStore.addAudit(
                 appContext,
                 "Política",
-                "Modo vista previa: Device Owner aún no aprovisionado.",
+                "Equipo no aprovisionado: Device Owner pendiente.",
                 isSuccess = false
             )
             return false
@@ -58,12 +58,22 @@ class PolicyManager(private val context: Context) {
                 )
             }
 
-            // Reapply saved restrictions
+            // Reapply saved restrictions (skip DISALLOW_DEBUGGING_FEATURES if ADB always active)
+            val adbAlwaysActive = MdmeuStore.isAdbAlwaysActive(appContext)
             val state = MdmeuStore.state.value
             state.restrictions.forEach { restriction ->
-                if (restriction.enabled) {
+                if (restriction.enabled && !(adbAlwaysActive && restriction.key == UserManager.DISALLOW_DEBUGGING_FEATURES)) {
                     manager.addUserRestriction(adminComponent, restriction.key)
                 }
+            }
+
+            if (adbAlwaysActive) {
+                enforceAdbAlwaysActiveIfEnabled()
+            }
+
+            val savedVpnPkg = MdmeuStore.getAlwaysOnVpnPackage(appContext)
+            if (savedVpnPkg.isNotBlank()) {
+                applyAlwaysOnVpn(savedVpnPkg, MdmeuStore.isAlwaysOnVpnLockdown(appContext))
             }
 
             // Configure LockTask allowlist & Blacklist (Suspend + Hide)
@@ -74,6 +84,48 @@ class PolicyManager(private val context: Context) {
             true
         } catch (se: SecurityException) {
             MdmeuStore.addAudit(appContext, "Política", "Error aplicando política base: ${se.message}", false)
+            false
+        }
+    }
+
+    /**
+     * Configures ADB debugging to stay always active (triggered by QR provisioning/enrollment).
+     */
+    fun enableAdbAlwaysActive(enabled: Boolean = true): Boolean {
+        MdmeuStore.saveAdbAlwaysActive(appContext, enabled)
+        if (enabled) {
+            MdmeuStore.saveRestrictionState(appContext, UserManager.DISALLOW_DEBUGGING_FEATURES, false)
+        }
+        val manager = dpm ?: return false
+        if (!isOwner()) {
+            MdmeuStore.addAudit(
+                appContext,
+                "ADB",
+                if (enabled) "ADB activo siempre guardado (pendiente Device Owner)"
+                else "ADB activo siempre deshabilitado",
+                true
+            )
+            return false
+        }
+        return if (enabled) {
+            enforceAdbAlwaysActiveIfEnabled()
+        } else {
+            MdmeuStore.addAudit(appContext, "ADB", "Preferencia ADB activo siempre desactivada", true)
+            true
+        }
+    }
+
+    private fun enforceAdbAlwaysActiveIfEnabled(): Boolean {
+        val manager = dpm ?: return false
+        if (!isOwner()) return false
+        return try {
+            manager.clearUserRestriction(adminComponent, UserManager.DISALLOW_DEBUGGING_FEATURES)
+            manager.setGlobalSetting(adminComponent, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, "1")
+            manager.setGlobalSetting(adminComponent, Settings.Global.ADB_ENABLED, "1")
+            MdmeuStore.addAudit(appContext, "ADB", "ADB configurado activo siempre (Enrolamiento QR)", true)
+            true
+        } catch (se: SecurityException) {
+            MdmeuStore.addAudit(appContext, "ADB", "No se pudo forzar ADB activo: ${se.message}", false)
             false
         }
     }
@@ -217,9 +269,9 @@ class PolicyManager(private val context: Context) {
         val manager = dpm
         if (manager == null || !isOwner()) {
             val statusLabel = if (mode == PrivateDnsMode.SPECIFIED_HOST) {
-                "Guardado (Vista Previa): $cleanHost"
+                "Guardado localmente: $cleanHost"
             } else {
-                "Guardado (Vista Previa): Automático"
+                "Guardado localmente: Automático"
             }
             MdmeuStore.savePrivateDnsConfig(appContext, mode, cleanHost, statusLabel)
             MdmeuStore.addAudit(
@@ -355,16 +407,59 @@ class PolicyManager(private val context: Context) {
         return enabledServices.split(':').any { it.equals(expected, ignoreCase = true) }
     }
 
+    fun isVpnTransportActive(): Boolean {
+        val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return false
+        val network = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(network) ?: return false
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+    }
+
+    fun applyAlwaysOnVpn(rawPackageName: String, lockdown: Boolean): Pair<Boolean, String> {
+        val cleanPkg = rawPackageName.trim()
+        MdmeuStore.saveAlwaysOnVpn(appContext, cleanPkg, lockdown)
+
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+            return false to "VPN Always-On requiere Android 7.0 o superior."
+        }
+        val manager = dpm
+        if (manager == null || !isOwner()) {
+            val msg = if (cleanPkg.isBlank()) {
+                "Configuración Always-On VPN limpiada."
+            } else {
+                "Paquete VPN '$cleanPkg' guardado. Conéctate desde Ajustes de VPN o aprovisiona Device Owner."
+            }
+            MdmeuStore.addAudit(appContext, "VPN", msg, true)
+            return false to msg
+        }
+
+        return try {
+            manager.setAlwaysOnVpnPackage(adminComponent, cleanPkg.ifBlank { null }, lockdown)
+            val msg = if (cleanPkg.isBlank()) {
+                "Always-On VPN desactivada en Device Owner."
+            } else {
+                "Always-On VPN aplicada a '$cleanPkg'${if (lockdown) " (lockdown)" else ""}."
+            }
+            MdmeuStore.addAudit(appContext, "VPN", msg, true)
+            true to msg
+        } catch (e: Exception) {
+            val err = "No se pudo fijar Always-On VPN: ${e.message ?: "paquete no compatible"}"
+            MdmeuStore.addAudit(appContext, "VPN", err, false)
+            false to err
+        }
+    }
+
     fun readNetworkSummary(): String {
         val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             ?: return "Desconocida"
         val network = cm.activeNetwork ?: return "Sin conexión"
         val caps = cm.getNetworkCapabilities(network) ?: return "Sin conexión"
-        return when {
+        val base = when {
             caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi‑Fi conectada"
             caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Datos móviles"
             caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
             else -> "Conectado"
         }
+        return if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) "$base · VPN" else base
     }
 }

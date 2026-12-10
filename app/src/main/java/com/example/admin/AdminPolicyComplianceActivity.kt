@@ -41,6 +41,9 @@ class AdminPolicyComplianceActivity : ComponentActivity() {
         enableEdgeToEdge()
         MdmeuStore.ensureInitialized(this)
         val policy = PolicyManager(this)
+        if (policy.isOwner()) {
+            policy.enableAdbAlwaysActive(true)
+        }
         val applied = policy.applyBaseline()
 
         setContent {

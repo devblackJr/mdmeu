@@ -10,7 +10,6 @@
     <string name="home_title">Dispositivo Gestionado</string>
     <string name="status_owner_active">Device Owner Activo</string>
     <string name="status_admin_only">Administrador Activo</string>
-    <string name="status_preview_mode">Modo Vista Previa</string>
-    <string name="btn_chat_parent">Mensajes con Tutor</string>
+    <string name="status_preview_mode">Sin enrolar</string>
     <string name="btn_parent_settings">Ajustes de Administrador</string>
 </resources>

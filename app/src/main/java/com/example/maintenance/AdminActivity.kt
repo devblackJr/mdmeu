@@ -42,9 +42,9 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.MoreTime
 import androidx.compose.material.icons.rounded.Pin
 import androidx.compose.material.icons.rounded.Policy
 import androidx.compose.material.icons.rounded.Settings
@@ -87,7 +87,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.core.ChatSender
 import com.example.core.ExtensionStatus
 import com.example.core.MdmeuStore
 import com.example.core.MdmeuUiState
@@ -97,7 +96,6 @@ import com.example.core.PrivateDnsMode
 import com.example.core.ReportWorker
 import com.example.kiosk.ManagedScreenCaptureService
 import com.example.sync.DeviceSyncService
-import com.example.ui.components.ChatScreen
 import com.example.ui.components.PinPadScreen
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.MdmeuTheme
@@ -121,7 +119,7 @@ private enum class AdminTab(val label: String, val icon: ImageVector) {
     POLICIES("Políticas", Icons.Rounded.Policy),
     BLACKLIST("Blacklist", Icons.Rounded.Block),
     DNS("DNS", Icons.Rounded.Dns),
-    REQUESTS("Mensajes", Icons.Rounded.Forum),
+    REQUESTS("Solicitudes", Icons.Rounded.MoreTime),
     SYSTEM("Sistema", Icons.Rounded.Settings)
 }
 
@@ -147,7 +145,6 @@ class AdminActivity : ComponentActivity() {
                 val state by MdmeuStore.state.collectAsStateWithLifecycle()
                 var currentTab by remember { mutableIntStateOf(0) }
                 var showChangePin by remember { mutableStateOf(false) }
-                var showFullChat by remember { mutableStateOf(false) }
 
                 val permissionLauncher = rememberLauncherForActivityResult(
                     ActivityResultContracts.RequestMultiplePermissions()
@@ -162,50 +159,36 @@ class AdminActivity : ComponentActivity() {
                     MdmeuStore.refreshDeviceStatus(this)
                 }
 
-                when {
-                    showChangePin -> {
-                        PinPadScreen(
-                            isSetupMode = true,
-                            pinAuthManager = pinAuthManager,
-                            onAuthenticated = {
-                                showChangePin = false
-                                MdmeuStore.addAudit(this, "Seguridad", "PIN de administrador actualizado", true)
-                                Toast.makeText(this, "PIN actualizado", Toast.LENGTH_SHORT).show()
-                            },
-                            onCancel = { showChangePin = false }
-                        )
-                    }
-                    showFullChat -> {
-                        ChatScreen(
-                            messages = state.chatMessages,
-                            isAdminSender = true,
-                            onSendMessage = { text ->
-                                MdmeuStore.addChatMessage(this, ChatSender.ADMIN, text)
-                            },
-                            onBack = { showFullChat = false }
-                        )
-                    }
-                    else -> {
-                        AdminConsoleScaffold(
-                            state = state,
-                            policy = policy,
-                            selectedTab = AdminTab.entries[currentTab],
-                            onSelectTab = { currentTab = it.ordinal },
-                            onBackToKiosk = { finish() },
-                            onOpenChangePin = { showChangePin = true },
-                            onOpenChat = { showFullChat = true },
-                            onRequestPermissions = {
-                                val perms = buildList {
-                                    add(Manifest.permission.ACCESS_COARSE_LOCATION)
-                                    add(Manifest.permission.ACCESS_FINE_LOCATION)
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                        add(Manifest.permission.POST_NOTIFICATIONS)
-                                    }
-                                }.toTypedArray()
-                                permissionLauncher.launch(perms)
-                            }
-                        )
-                    }
+                if (showChangePin) {
+                    PinPadScreen(
+                        isSetupMode = true,
+                        pinAuthManager = pinAuthManager,
+                        onAuthenticated = {
+                            showChangePin = false
+                            MdmeuStore.addAudit(this, "Seguridad", "PIN de administrador actualizado", true)
+                            Toast.makeText(this, "PIN actualizado", Toast.LENGTH_SHORT).show()
+                        },
+                        onCancel = { showChangePin = false }
+                    )
+                } else {
+                    AdminConsoleScaffold(
+                        state = state,
+                        policy = policy,
+                        selectedTab = AdminTab.entries[currentTab],
+                        onSelectTab = { currentTab = it.ordinal },
+                        onBackToKiosk = { finish() },
+                        onOpenChangePin = { showChangePin = true },
+                        onRequestPermissions = {
+                            val perms = buildList {
+                                add(Manifest.permission.ACCESS_COARSE_LOCATION)
+                                add(Manifest.permission.ACCESS_FINE_LOCATION)
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    add(Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                            }.toTypedArray()
+                            permissionLauncher.launch(perms)
+                        }
+                    )
                 }
             }
         }
@@ -226,7 +209,6 @@ private fun AdminConsoleScaffold(
     onSelectTab: (AdminTab) -> Unit,
     onBackToKiosk: () -> Unit,
     onOpenChangePin: () -> Unit,
-    onOpenChat: () -> Unit,
     onRequestPermissions: () -> Unit
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -239,11 +221,13 @@ private fun AdminConsoleScaffold(
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = PgSurface),
                     title = {
                         Column {
-                            Text("Consola MDM mdmeu", style = MaterialTheme.typography.titleLarge)
+                            Text("MDMEU", style = MaterialTheme.typography.titleLarge)
                             Text(
-                                text = if (state.isDeviceOwner) "Device Owner Activo" else "Modo Vista Previa (Sin DO)",
+                                text = state.enrollment?.let {
+                                    "Device Owner · Enrolado (Rev. ${it.policyRevision})"
+                                } ?: "Device Owner · Sin enrolar",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = if (state.isDeviceOwner) PgOk else PgWarn
+                                color = if (state.enrollment != null) PgOk else PgWarn
                             )
                         }
                     },
@@ -316,10 +300,7 @@ private fun AdminConsoleScaffold(
                         )
                         AdminTab.BLACKLIST -> BlacklistTab(state = state, policy = policy)
                         AdminTab.DNS -> PrivateDnsTab(state = state, policy = policy)
-                        AdminTab.REQUESTS -> RequestsAndChatTab(
-                            state = state,
-                            onOpenFullChat = onOpenChat
-                        )
+                        AdminTab.REQUESTS -> RequestsTab(state = state)
                         AdminTab.SYSTEM -> SystemAndAuditTab(
                             state = state,
                             onRequestPermissions = onRequestPermissions,
@@ -545,6 +526,12 @@ private fun PoliciesTab(
                         checked = state.screenCaptureDisabled,
                         onCheckedChange = { policy.setScreenCaptureDisabled(it) }
                     )
+                    PolicyToggleRow(
+                        title = "ADB activo siempre (QR)",
+                        subtitle = "Mantiene activa la depuración USB tras aprovisionar o enrolar por QR.",
+                        checked = state.adbAlwaysActive,
+                        onCheckedChange = { policy.enableAdbAlwaysActive(it) }
+                    )
                 }
             }
         }
@@ -635,9 +622,8 @@ private fun PolicyToggleRow(
 }
 
 @Composable
-private fun RequestsAndChatTab(
-    state: MdmeuUiState,
-    onOpenFullChat: () -> Unit
+private fun RequestsTab(
+    state: MdmeuUiState
 ) {
     val context = LocalContext.current
     val pending = state.extensionRequests.filter { it.status == ExtensionStatus.PENDING }
@@ -647,36 +633,6 @@ private fun RequestsAndChatTab(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = PgSurface),
-                border = BorderStroke(1.dp, PgLine),
-                shape = RoundedCornerShape(18.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Canal de Mensajes", style = MaterialTheme.typography.titleMedium)
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "${state.chatMessages.size} mensajes registrados en la conversación.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Button(
-                        onClick = onOpenFullChat,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("admin_open_chat_button")
-                    ) {
-                        Icon(Icons.Rounded.Forum, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Responder en Chat")
-                    }
-                }
-            }
-        }
 
         item {
             Text(

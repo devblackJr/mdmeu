@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -595,6 +596,101 @@ fun PrivateDnsTab(
 
                     if (feedbackMsg != null) {
                         val (ok, msg) = feedbackMsg!!
+                        Surface(
+                            color = if (ok) PgOkSoft else PgWarnSoft,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = msg,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (ok) PgOk else PgWarn,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            var vpnPkgInput by remember(state.alwaysOnVpnPackage) { mutableStateOf(state.alwaysOnVpnPackage) }
+            var vpnLockdown by remember(state.alwaysOnVpnLockdown) { mutableStateOf(state.alwaysOnVpnLockdown) }
+            var vpnFeedback by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = PgSurface),
+                border = BorderStroke(1.dp, PgLine),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.VpnKey,
+                                contentDescription = null,
+                                tint = PgAccent,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("VPN Always-On", style = MaterialTheme.typography.titleMedium)
+                        }
+                        Surface(
+                            color = if (state.vpnActive) PgOkSoft else PgAccentSoft,
+                            shape = RoundedCornerShape(999.dp)
+                        ) {
+                            Text(
+                                text = if (state.vpnActive) "VPN Activa" else "Inactiva",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (state.vpnActive) PgOk else PgAccent,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = vpnPkgInput,
+                        onValueChange = { vpnPkgInput = it },
+                        label = { Text("Paquete de aplicación VPN") },
+                        placeholder = { Text("ej. com.wireguard.android") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Modo Lockdown (bloquear sin VPN)",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Switch(checked = vpnLockdown, onCheckedChange = { vpnLockdown = it })
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { vpnFeedback = policy.applyAlwaysOnVpn(vpnPkgInput, vpnLockdown) },
+                            modifier = Modifier.weight(1f).height(48.dp)
+                        ) {
+                            Text("Aplicar VPN")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                runCatching { context.startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) }
+                            },
+                            modifier = Modifier.weight(1f).height(48.dp)
+                        ) {
+                            Text("Ajustes VPN")
+                        }
+                    }
+                    if (vpnFeedback != null) {
+                        val (ok, msg) = vpnFeedback!!
                         Surface(
                             color = if (ok) PgOkSoft else PgWarnSoft,
                             shape = RoundedCornerShape(12.dp),

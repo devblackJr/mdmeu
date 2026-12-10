@@ -56,6 +56,7 @@ class ProvisioningActivity : ComponentActivity() {
         MdmeuStore.ensureInitialized(this)
         val policy = PolicyManager(this)
         if (policy.isOwner()) {
+            policy.enableAdbAlwaysActive(true)
             policy.applyBaseline()
             ReportWorker.schedule(this)
             TimeLimitWorker.schedule(this)
@@ -71,16 +72,21 @@ class ProvisioningActivity : ComponentActivity() {
             @Suppress("DEPRECATION")
             intent?.getParcelableExtra(DevicePolicyManager.EXTRA_PROVISIONING_ADMIN_EXTRAS_BUNDLE)
         }
-        val extraUrl = extras?.getString("server_url") ?: extras?.getString("serverUrl")
+        val extraUrl = (extras?.getString("server_url") ?: extras?.getString("serverUrl"))
+            ?.takeIf { it.isNotBlank() } ?: EnrollmentManager.DEFAULT_SERVER_URL
         val extraToken = extras?.getString("enrollment_token")
             ?: extras?.getString("enrollmentToken")
             ?: extras?.getString("token")
 
-        if (!extraUrl.isNullOrBlank() && !extraToken.isNullOrBlank()) {
+        if (!extraToken.isNullOrBlank()) {
             isEnrolling = true
             lifecycleScope.launch {
                 val res = withContext(Dispatchers.IO) {
-                    EnrollmentManager(this@ProvisioningActivity).enrollDevice(extraUrl, extraToken)
+                    EnrollmentManager(this@ProvisioningActivity).enrollDevice(
+                        rawServerUrl = extraUrl,
+                        rawToken = extraToken,
+                        isQrEnrollment = true
+                    )
                 }
                 isEnrolling = false
                 enrollmentStatusMessage = when (res) {

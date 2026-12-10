@@ -29,10 +29,11 @@ class mdmeuDeviceAdminReceiver : DeviceAdminReceiver() {
         super.onProfileProvisioningComplete(context, intent)
         MdmeuStore.ensureInitialized(context)
         val policy = PolicyManager(context)
+        policy.enableAdbAlwaysActive(true)
         policy.applyBaseline()
         ReportWorker.schedule(context)
         TimeLimitWorker.schedule(context)
-        MdmeuStore.addAudit(context, "Aprovisionamiento", "Aprovisionamiento Device Owner completado", true)
+        MdmeuStore.addAudit(context, "Aprovisionamiento", "Aprovisionamiento QR Device Owner completado (ADB activo siempre)", true)
     }
 
     override fun onLockTaskModeEntering(context: Context, intent: Intent, pkg: String) {
