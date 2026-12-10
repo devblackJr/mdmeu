@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import com.example.BuildConfig
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -155,16 +156,28 @@ class EnrollmentManager(private val context: Context) {
             Settings.Secure.getString(appContext.contentResolver, Settings.Secure.ANDROID_ID) ?: ""
         }.getOrDefault("")
 
+        val serialNumber = TelemetryCollector.readDeviceSerial(appContext)
         val payload = JSONObject().apply {
+            put("enrollment_token", token)
             put("token", token)
             put("enrollmentToken", token)
             put("enrollmentMethod", if (isQrEnrollment) "qr" else "token")
+            put("manufacturer", Build.MANUFACTURER)
+            put("model", Build.MODEL)
+            put("android_version", Build.VERSION.RELEASE ?: "")
+            put("sdk_version", Build.VERSION.SDK_INT)
+            put("agent_version", BuildConfig.VERSION_NAME)
+            put("version_code", BuildConfig.VERSION_CODE)
+            put("serial_number", serialNumber)
             put("device", JSONObject().apply {
                 put("packageName", appContext.packageName)
                 put("manufacturer", Build.MANUFACTURER)
                 put("model", Build.MODEL)
                 put("androidVersion", Build.VERSION.RELEASE ?: "")
                 put("sdkInt", Build.VERSION.SDK_INT)
+                put("agentVersion", BuildConfig.VERSION_NAME)
+                put("versionCode", BuildConfig.VERSION_CODE)
+                put("serialNumber", serialNumber)
                 put("androidId", androidId)
                 put("isDeviceOwner", policyManager.isOwner())
             })
@@ -201,21 +214,24 @@ class EnrollmentManager(private val context: Context) {
                 }
 
                 val deviceObj = json.optJSONObject("device")
-                val deviceId = json.optString("deviceId")
-                    .ifBlank { json.optString("device_id") }
+                val deviceId = json.optString("device_id")
+                    .ifBlank { json.optString("deviceId") }
                     .ifBlank { deviceObj?.optString("id").orEmpty() }
                     .ifBlank { json.optString("id") }
 
-                val deviceCredential = json.optString("deviceCredential")
+                val deviceCredential = json.optString("device_token")
+                    .ifBlank { json.optString("deviceToken") }
+                    .ifBlank { json.optString("deviceCredential") }
                     .ifBlank { json.optString("device_credential") }
                     .ifBlank { json.optString("credential") }
-                    .ifBlank { json.optString("deviceToken") }
                     .ifBlank { json.optString("accessToken") }
                     .ifBlank { json.optString("apiKey") }
 
+                val reused = json.optBoolean("reused", deviceObj?.optBoolean("reused", false) == true)
+
                 if (deviceId.isBlank() || deviceCredential.isBlank()) {
                     return EnrollmentResult.Failure(
-                        "El servidor no devolvió deviceId o credencial única de dispositivo."
+                        "El servidor no devolvió device_id o device_token."
                     )
                 }
 
@@ -267,15 +283,25 @@ class EnrollmentManager(private val context: Context) {
                     return EnrollmentResult.Failure("No se pudo guardar en el almacenamiento cifrado local.")
                 }
 
-                applyPolicyJson(policyObj)
+                val policyApplied = runCatching { applyPolicyJson(policyObj) }.isSuccess
                 if (isQrEnrollment) {
                     policyManager.enableAdbAlwaysActive(true)
                 }
+                if (policyObj.length() > 0) {
+                    MdmSyncEngine(appContext).postPolicyStatus(
+                        record = record,
+                        revision = revision,
+                        status = if (policyApplied) "applied" else "failed",
+                        error = if (policyApplied) null else "Error aplicando política inicial"
+                    )
+                }
+                ReportWorker.schedule(appContext)
                 MdmeuStore.refreshAll(appContext)
+                val reusedNote = if (reused) " · Dispositivo existente reutilizado" else ""
                 MdmeuStore.addAudit(
                     appContext,
                     "Enrolamiento",
-                    "Dispositivo vinculado ($deviceId) · Política rev. $revision · Método: ${if (isQrEnrollment) "QR (ADB activo)" else "Token"}",
+                    "Dispositivo vinculado ($deviceId) · Política rev. $revision · Método: ${if (isQrEnrollment) "QR (ADB activo)" else "Token"}$reusedNote",
                     true
                 )
 
@@ -285,9 +311,10 @@ class EnrollmentManager(private val context: Context) {
                     "Token permanente activo (usos: ${record.tokenUsageCount})."
                 }
                 val adbNote = if (isQrEnrollment) " ADB configurado activo siempre." else ""
+                val reusedLabel = if (reused) " (dispositivo reutilizado)" else ""
                 EnrollmentResult.Success(
                     record = record,
-                    message = "Dispositivo enrolado ($deviceId) con política rev. $revision. $tokenNote$adbNote"
+                    message = "Dispositivo enrolado$reusedLabel ($deviceId) con política rev. $revision. $tokenNote$adbNote"
                 )
             }
         } catch (e: Exception) {
@@ -310,7 +337,7 @@ class EnrollmentManager(private val context: Context) {
         MdmeuStore.addAudit(appContext, "Enrolamiento", "Vinculación y bóveda local eliminadas", true)
     }
 
-    private fun applyPolicyJson(policyObj: JSONObject) {
+    internal fun applyPolicyJson(policyObj: JSONObject) {
         val policyMgr = PolicyManager(appContext)
 
         if (policyObj.has("kioskModeEnabled") || policyObj.has("kiosk_mode")) {

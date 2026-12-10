@@ -70,10 +70,17 @@ class DeviceSyncService : Service() {
 
         if (heartbeatJob?.isActive != true) {
             heartbeatJob = serviceScope.launch {
+                val engine = com.example.core.MdmSyncEngine(applicationContext)
                 while (isActive) {
                     PolicyGuardManager(applicationContext).scanAndRemoveThreats()
-                    MdmeuStore.recordSyncHeartbeat(applicationContext)
-                    delay(60_000L)
+                    val ok = engine.sendHeartbeat(
+                        isForegroundSession = true,
+                        isContinuousTracking = true
+                    )
+                    if (!ok) {
+                        MdmeuStore.recordSyncHeartbeat(applicationContext)
+                    }
+                    delay(30_000L)
                 }
             }
         }

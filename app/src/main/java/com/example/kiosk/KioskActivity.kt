@@ -146,6 +146,8 @@ class KioskActivity : ComponentActivity() {
             ReportWorker.schedule(this)
             TimeLimitWorker.schedule(this)
             TimeLimitWorker.runNow(this)
+        } else if (com.example.core.EncryptedVault(this).isEnrolled()) {
+            ReportWorker.schedule(this)
         }
 
         val blockedNotice = intent?.getStringExtra(EXTRA_BLOCKED_PACKAGE)
