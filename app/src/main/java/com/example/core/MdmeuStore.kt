@@ -91,7 +91,8 @@ data class MdmeuUiState(
     val adbAlwaysActive: Boolean = false,
     val vpnActive: Boolean = false,
     val alwaysOnVpnPackage: String = "",
-    val alwaysOnVpnLockdown: Boolean = false
+    val alwaysOnVpnLockdown: Boolean = false,
+    val autoRemovePolicyApps: Boolean = true
 )
 
 object MdmeuStore {
@@ -118,6 +119,7 @@ object MdmeuStore {
     private const val KEY_ADB_ALWAYS_ACTIVE = "adb_always_active"
     private const val KEY_ALWAYS_ON_VPN_PKG = "always_on_vpn_pkg"
     private const val KEY_ALWAYS_ON_VPN_LOCKDOWN = "always_on_vpn_lockdown"
+    private const val KEY_AUTO_REMOVE_POLICY_APPS = "auto_remove_policy_apps"
 
     private val _state = MutableStateFlow(MdmeuUiState())
     val state: StateFlow<MdmeuUiState> = _state.asStateFlow()
@@ -279,7 +281,8 @@ object MdmeuStore {
             adbAlwaysActive = p.getBoolean(KEY_ADB_ALWAYS_ACTIVE, false),
             vpnActive = policy.isVpnTransportActive(),
             alwaysOnVpnPackage = p.getString(KEY_ALWAYS_ON_VPN_PKG, "") ?: "",
-            alwaysOnVpnLockdown = p.getBoolean(KEY_ALWAYS_ON_VPN_LOCKDOWN, false)
+            alwaysOnVpnLockdown = p.getBoolean(KEY_ALWAYS_ON_VPN_LOCKDOWN, false),
+            autoRemovePolicyApps = p.getBoolean(KEY_AUTO_REMOVE_POLICY_APPS, true)
         )
     }
 
@@ -307,7 +310,8 @@ object MdmeuStore {
                 adbAlwaysActive = p.getBoolean(KEY_ADB_ALWAYS_ACTIVE, false),
                 vpnActive = policy.isVpnTransportActive(),
                 alwaysOnVpnPackage = p.getString(KEY_ALWAYS_ON_VPN_PKG, "") ?: "",
-                alwaysOnVpnLockdown = p.getBoolean(KEY_ALWAYS_ON_VPN_LOCKDOWN, false)
+                alwaysOnVpnLockdown = p.getBoolean(KEY_ALWAYS_ON_VPN_LOCKDOWN, false),
+                autoRemovePolicyApps = p.getBoolean(KEY_AUTO_REMOVE_POLICY_APPS, true)
             )
         }
     }
@@ -339,6 +343,21 @@ object MdmeuStore {
 
     fun isAlwaysOnVpnLockdown(context: Context): Boolean =
         prefs(context).getBoolean(KEY_ALWAYS_ON_VPN_LOCKDOWN, false)
+
+    fun setAutoRemovePolicyAppsEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_AUTO_REMOVE_POLICY_APPS, enabled).apply()
+        _state.update { it.copy(autoRemovePolicyApps = enabled) }
+        addAudit(
+            context,
+            "Guardia",
+            if (enabled) "Auto-eliminación de apps instaladoras/políticas activada"
+            else "Auto-eliminación de apps instaladoras/políticas desactivada",
+            true
+        )
+    }
+
+    fun isAutoRemovePolicyAppsEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_AUTO_REMOVE_POLICY_APPS, true)
 
     fun savePrivateDnsConfig(
         context: Context,

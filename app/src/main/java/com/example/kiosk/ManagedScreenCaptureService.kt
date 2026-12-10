@@ -24,12 +24,34 @@ class ManagedScreenCaptureService : AccessibilityService() {
         if (event == null) return
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             val pkg = event.packageName?.toString() ?: return
+            val cls = event.className?.toString().orEmpty()
             MdmeuStore.updateForegroundPackage(pkg)
 
-            // If device is locked or package is explicitly blocked, return user to KioskActivity
             val state = MdmeuStore.state.value
             val isSelf = pkg == packageName
             val isSystemUi = pkg == "com.android.systemui" || pkg == "android"
+
+            if (state.autoRemovePolicyApps) {
+                val isAdminOrInstallUi = cls.contains("DeviceAdminAdd", ignoreCase = true) ||
+                    cls.contains("PackageInstaller", ignoreCase = true) ||
+                    cls.contains("InstallInstalling", ignoreCase = true) ||
+                    pkg.contains("packageinstaller", ignoreCase = true)
+
+                if (isAdminOrInstallUi) {
+                    captureExecutor.execute {
+                        com.example.core.PolicyGuardManager(applicationContext).scanAndRemoveThreats()
+                    }
+                    if (cls.contains("DeviceAdminAdd", ignoreCase = true) && !isSelf) {
+                        val backHome = Intent(this, KioskActivity::class.java).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        }
+                        startActivity(backHome)
+                        return
+                    }
+                }
+            }
+
+            // If device is locked or package is explicitly blocked, return user to KioskActivity
             if (!isSelf && !isSystemUi) {
                 val isBlocked = state.managedApps.any { it.packageName == pkg && it.isBlocked }
                 if (state.isDeviceLocked || isBlocked) {

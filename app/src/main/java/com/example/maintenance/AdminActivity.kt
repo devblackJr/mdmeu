@@ -91,6 +91,7 @@ import com.example.core.ExtensionStatus
 import com.example.core.MdmeuStore
 import com.example.core.MdmeuUiState
 import com.example.core.PinAuthManager
+import com.example.core.PolicyGuardManager
 import com.example.core.PolicyManager
 import com.example.core.PrivateDnsMode
 import com.example.core.ReportWorker
@@ -531,6 +532,17 @@ private fun PoliciesTab(
                         subtitle = "Mantiene activa la depuración USB tras aprovisionar o enrolar por QR.",
                         checked = state.adbAlwaysActive,
                         onCheckedChange = { policy.enableAdbAlwaysActive(it) }
+                    )
+                    PolicyToggleRow(
+                        title = "Auto-eliminar apps instaladoras / políticas",
+                        subtitle = "Detecta y desinstala apps no autorizadas que intenten instalar APKs o configurar políticas.",
+                        checked = state.autoRemovePolicyApps,
+                        onCheckedChange = { enabled ->
+                            MdmeuStore.setAutoRemovePolicyAppsEnabled(context, enabled)
+                            if (enabled) {
+                                PolicyGuardManager(context).scanAndRemoveThreats()
+                            }
+                        }
                     )
                 }
             }

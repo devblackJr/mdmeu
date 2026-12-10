@@ -9,7 +9,7 @@ import com.example.core.ReportWorker
 import com.example.core.TimeLimitWorker
 
 @Suppress("ClassName")
-class mdmeuDeviceAdminReceiver : DeviceAdminReceiver() {
+open class mdmeuDeviceAdminReceiver : DeviceAdminReceiver() {
 
     override fun onEnabled(context: Context, intent: Intent) {
         super.onEnabled(context, intent)

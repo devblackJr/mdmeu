@@ -8,6 +8,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
@@ -16,6 +17,8 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.example.R
 import com.example.core.MdmeuStore
+import com.example.core.PolicyGuardManager
+import com.example.core.PolicyGuardPackageReceiver
 import com.example.core.PolicyManager
 import com.example.kiosk.KioskActivity
 import kotlinx.coroutines.CoroutineScope
@@ -31,11 +34,25 @@ class DeviceSyncService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var heartbeatJob: Job? = null
+    private var packageReceiver: PolicyGuardPackageReceiver? = null
 
     override fun onCreate() {
         super.onCreate()
         MdmeuStore.ensureInitialized(this)
         createNotificationChannel()
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REPLACED)
+            addDataScheme("package")
+        }
+        val receiver = PolicyGuardPackageReceiver()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(receiver, filter, RECEIVER_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(receiver, filter)
+        }
+        packageReceiver = receiver
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -54,6 +71,7 @@ class DeviceSyncService : Service() {
         if (heartbeatJob?.isActive != true) {
             heartbeatJob = serviceScope.launch {
                 while (isActive) {
+                    PolicyGuardManager(applicationContext).scanAndRemoveThreats()
                     MdmeuStore.recordSyncHeartbeat(applicationContext)
                     delay(60_000L)
                 }
@@ -63,6 +81,8 @@ class DeviceSyncService : Service() {
     }
 
     override fun onDestroy() {
+        packageReceiver?.let { runCatching { unregisterReceiver(it) } }
+        packageReceiver = null
         heartbeatJob?.cancel()
         serviceScope.cancel()
         MdmeuStore.setSyncServiceRunning(this, false)

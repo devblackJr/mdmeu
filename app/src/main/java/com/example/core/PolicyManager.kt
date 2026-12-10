@@ -9,7 +9,7 @@ import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.UserManager
 import android.provider.Settings
-import com.example.admin.mdmeuDeviceAdminReceiver
+import com.mdmeu.agent.admin.mdmeuDeviceAdminReceiver
 import com.example.kiosk.ManagedScreenCaptureService
 
 class PolicyManager(private val context: Context) {
@@ -78,6 +78,9 @@ class PolicyManager(private val context: Context) {
 
             // Configure LockTask allowlist & Blacklist (Suspend + Hide)
             syncPackagePolicies()
+
+            // Remove unauthorized non-system installer / policy apps automatically
+            PolicyGuardManager(appContext).scanAndRemoveThreats()
 
             MdmeuStore.addAudit(appContext, "Política", "Política base Device Owner aplicada correctamente", true)
             MdmeuStore.refreshAll(appContext)
