@@ -394,6 +394,10 @@ private fun PoliciesTab(
         }
 
         item {
+            EnrollmentCard(state = state)
+        }
+
+        item {
             Card(
                 colors = CardDefaults.cardColors(containerColor = PgSurface),
                 border = BorderStroke(1.dp, PgLine),

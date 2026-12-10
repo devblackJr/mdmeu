@@ -96,7 +96,8 @@ data class MdmeuUiState(
     val extensionRequests: List<TimeExtensionRequest> = emptyList(),
     val chatMessages: List<ChatMessage> = emptyList(),
     val auditLogs: List<AuditEvent> = emptyList(),
-    val pinConfigured: Boolean = false
+    val pinConfigured: Boolean = false,
+    val enrollment: EnrolledDeviceRecord? = null
 )
 
 object MdmeuStore {
@@ -222,6 +223,7 @@ object MdmeuStore {
         val extensions = loadExtensions(p)
         val chat = loadChat(p)
         val audits = loadAudits(p)
+        val enrollment = EncryptedVault(appCtx).readEnrollment()
 
         val savedDnsMode = runCatching {
             PrivateDnsMode.valueOf(p.getString(KEY_PRIVATE_DNS_MODE, PrivateDnsMode.OPPORTUNISTIC.name)!!)
@@ -278,7 +280,8 @@ object MdmeuStore {
             extensionRequests = extensions,
             chatMessages = chat,
             auditLogs = audits,
-            pinConfigured = pinMgr.isPinConfigured()
+            pinConfigured = pinMgr.isPinConfigured(),
+            enrollment = enrollment
         )
     }
 
@@ -287,6 +290,7 @@ object MdmeuStore {
         val p = prefs(appCtx)
         val policy = PolicyManager(appCtx)
         val pinMgr = PinAuthManager(appCtx)
+        val enrollment = EncryptedVault(appCtx).readEnrollment()
         _state.update { current ->
             current.copy(
                 isDeviceOwner = policy.isOwner(),
@@ -300,7 +304,8 @@ object MdmeuStore {
                 lastSyncMs = p.getLong(KEY_LAST_SYNC_MS, 0L),
                 batteryPercent = readBatteryPercent(appCtx),
                 networkStatus = policy.readNetworkSummary(),
-                pinConfigured = pinMgr.isPinConfigured()
+                pinConfigured = pinMgr.isPinConfigured(),
+                enrollment = enrollment
             )
         }
     }

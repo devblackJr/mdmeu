@@ -629,6 +629,19 @@ private fun KioskHeroCard(
                             shape = RoundedCornerShape(999.dp)
                         ) {
                             Text(
+                                text = state.enrollment?.let { "Rev.${it.policyRevision}" } ?: "Local",
+                                fontFamily = JetBrainsMonoFamily,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = PgOnAccent,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Surface(
+                            color = PgOnAccentTile,
+                            shape = RoundedCornerShape(999.dp)
+                        ) {
+                            Text(
                                 text = "${state.batteryPercent}%",
                                 fontFamily = JetBrainsMonoFamily,
                                 style = MaterialTheme.typography.labelSmall,
