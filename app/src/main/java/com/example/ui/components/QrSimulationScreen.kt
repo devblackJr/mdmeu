@@ -811,21 +811,21 @@ private fun generateQrBitmap(content: String, sizePx: Int): Bitmap? {
 
 private fun buildDefaultProvisioningQrJson(): String {
     val extrasBundle = JSONObject().apply {
-        put("server_url", EnrollmentManager.DEFAULT_SERVER_URL)
-        put("enrollment_token", "REEMPLAZA_CON_TU_TOKEN")
+        put("com.mdmeu.agent.ENROLL_TOKEN", "REEMPLAZA_CON_TU_TOKEN")
+        put("com.mdmeu.agent.SERVER_URL", EnrollmentManager.DEFAULT_SERVER_URL)
     }
     return JSONObject().apply {
         put("android.app.extra.PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME", EXPECTED_ADMIN_COMPONENT)
         put(
             "android.app.extra.PROVISIONING_DEVICE_ADMIN_PACKAGE_DOWNLOAD_LOCATION",
-            "${EnrollmentManager.DEFAULT_SERVER_URL}/downloads/mdmeu-agent.apk"
+            "${EnrollmentManager.DEFAULT_SERVER_URL}/downloads/app-debug.apk"
         )
-        put(
-            "android.app.extra.PROVISIONING_DEVICE_ADMIN_PACKAGE_CHECKSUM",
-            "REEMPLAZA_CON_SHA256_BASE64URL"
-        )
+        put("android.app.extra.PROVISIONING_SKIP_ENCRYPTION", true)
         put("android.app.extra.PROVISIONING_LEAVE_ALL_SYSTEM_APPS_ENABLED", true)
-        put("android.app.extra.PROVISIONING_SKIP_ENCRYPTION", false)
         put("android.app.extra.PROVISIONING_ADMIN_EXTRAS_BUNDLE", extrasBundle)
+        put(
+            "android.app.extra.PROVISIONING_DEVICE_ADMIN_SIGNATURE_CHECKSUM",
+            "REEMPLAZA_CON_SIGNATURE_CHECKSUM_SHA256"
+        )
     }.toString(2)
 }

@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
 import android.os.Build
+import android.os.PersistableBundle
 import android.provider.Settings
 import com.example.BuildConfig
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -75,18 +76,31 @@ class EnrollmentManager(private val context: Context) {
             val isDpcQr = json.has("android.app.extra.PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME") ||
                 json.has("android.app.extra.PROVISIONING_ADMIN_EXTRAS_BUNDLE")
 
-            val url = bundle.optString("server_url")
-                .ifBlank { bundle.optString("serverUrl") }
-                .ifBlank { json.optString("server_url") }
-                .ifBlank { json.optString("serverUrl") }
-                .ifBlank { SERVER_URL }
+            val url = listOf(
+                bundle.optString("com.mdmeu.agent.SERVER_URL"),
+                bundle.optString("SERVER_URL"),
+                bundle.optString("server_url"),
+                bundle.optString("serverUrl"),
+                json.optString("com.mdmeu.agent.SERVER_URL"),
+                json.optString("SERVER_URL"),
+                json.optString("server_url"),
+                json.optString("serverUrl")
+            ).firstOrNull { it.isNotBlank() } ?: SERVER_URL
 
-            val token = bundle.optString("enrollment_token")
-                .ifBlank { bundle.optString("enrollmentToken") }
-                .ifBlank { bundle.optString("token") }
-                .ifBlank { json.optString("enrollment_token") }
-                .ifBlank { json.optString("enrollmentToken") }
-                .ifBlank { json.optString("token") }
+            val token = listOf(
+                bundle.optString("com.mdmeu.agent.ENROLL_TOKEN"),
+                bundle.optString("ENROLL_TOKEN"),
+                bundle.optString("enroll_token"),
+                bundle.optString("enrollment_token"),
+                bundle.optString("enrollmentToken"),
+                bundle.optString("token"),
+                json.optString("com.mdmeu.agent.ENROLL_TOKEN"),
+                json.optString("ENROLL_TOKEN"),
+                json.optString("enroll_token"),
+                json.optString("enrollment_token"),
+                json.optString("enrollmentToken"),
+                json.optString("token")
+            ).firstOrNull { it.isNotBlank() }.orEmpty()
 
             if (token.isBlank()) return null
             return QrEnrollmentPayload(
@@ -448,5 +462,26 @@ class EnrollmentManager(private val context: Context) {
     companion object {
         const val DEFAULT_SERVER_URL = SERVER_URL
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+
+        fun extractExtrasFromPersistableBundle(extras: PersistableBundle?): Pair<String, String?> {
+            if (extras == null) return SERVER_URL to null
+            val url = listOf(
+                extras.getString("com.mdmeu.agent.SERVER_URL"),
+                extras.getString("SERVER_URL"),
+                extras.getString("server_url"),
+                extras.getString("serverUrl")
+            ).firstOrNull { !it.isNullOrBlank() }?.trim() ?: SERVER_URL
+
+            val token = listOf(
+                extras.getString("com.mdmeu.agent.ENROLL_TOKEN"),
+                extras.getString("ENROLL_TOKEN"),
+                extras.getString("enroll_token"),
+                extras.getString("enrollment_token"),
+                extras.getString("enrollmentToken"),
+                extras.getString("token")
+            ).firstOrNull { !it.isNullOrBlank() }?.trim()
+
+            return url to token
+        }
     }
 }

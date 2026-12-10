@@ -72,13 +72,9 @@ class ProvisioningActivity : ComponentActivity() {
             @Suppress("DEPRECATION")
             intent?.getParcelableExtra(DevicePolicyManager.EXTRA_PROVISIONING_ADMIN_EXTRAS_BUNDLE)
         }
-        val extraUrl = (extras?.getString("server_url") ?: extras?.getString("serverUrl"))
-            ?.takeIf { it.isNotBlank() } ?: EnrollmentManager.DEFAULT_SERVER_URL
-        val extraToken = extras?.getString("enrollment_token")
-            ?: extras?.getString("enrollmentToken")
-            ?: extras?.getString("token")
+        val (extraUrl, extraToken) = EnrollmentManager.extractExtrasFromPersistableBundle(extras)
 
-        if (!extraToken.isNullOrBlank()) {
+        if (!extraToken.isNullOrBlank() && !com.example.core.EncryptedVault(this).isEnrolled()) {
             isEnrolling = true
             lifecycleScope.launch {
                 val res = withContext(Dispatchers.IO) {
