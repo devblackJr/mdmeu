@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.EnhancedEncryption
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -68,7 +69,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun EnrollmentCard(state: MdmeuUiState) {
+fun EnrollmentCard(
+    state: MdmeuUiState,
+    onOpenQrSimulator: (() -> Unit)? = null
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val enrollmentManager = remember { EnrollmentManager(context) }
@@ -283,6 +287,23 @@ fun EnrollmentCard(state: MdmeuUiState) {
                             Text("Enrolar Dispositivo")
                         }
                     }
+                }
+            }
+
+            if (onOpenQrSimulator != null) {
+                TextButton(
+                    onClick = onOpenQrSimulator,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("enrollment_card_open_qr_simulator")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Science,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Vista de Prueba: Simular QR (JSON)")
                 }
             }
 

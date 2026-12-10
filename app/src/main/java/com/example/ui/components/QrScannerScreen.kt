@@ -28,14 +28,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -78,7 +81,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 @Composable
 fun QrScannerScreen(
     onQrDetected: (String) -> Unit,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    onOpenSimulator: (() -> Unit)? = null
 ) {
     BackHandler { onCancel() }
 
@@ -109,7 +113,8 @@ fun QrScannerScreen(
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = Color(0xFF0A1018),
                     titleContentColor = PgOnAccent,
-                    navigationIconContentColor = PgOnAccent
+                    navigationIconContentColor = PgOnAccent,
+                    actionIconContentColor = PgOnAccent
                 ),
                 title = {
                     Column {
@@ -132,6 +137,23 @@ fun QrScannerScreen(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = "Volver"
                         )
+                    }
+                },
+                actions = {
+                    if (onOpenSimulator != null) {
+                        TextButton(
+                            onClick = onOpenSimulator,
+                            modifier = Modifier.testTag("qr_scanner_open_simulator_action")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Science,
+                                contentDescription = null,
+                                tint = PgOnAccent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.size(4.dp))
+                            Text("Simular QR", color = PgOnAccent)
+                        }
                     }
                 }
             )
@@ -238,6 +260,25 @@ fun QrScannerScreen(
                             .testTag("request_camera_permission_button")
                     ) {
                         Text("Permitir Cámara")
+                    }
+                    if (onOpenSimulator != null) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        OutlinedButton(
+                            onClick = onOpenSimulator,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp)
+                                .testTag("qr_scanner_fallback_simulator_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Science,
+                                contentDescription = null,
+                                tint = PgOnAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.size(8.dp))
+                            Text("Usar Vista de Prueba (Simular QR)", color = PgOnAccent)
+                        }
                     }
                 }
             }

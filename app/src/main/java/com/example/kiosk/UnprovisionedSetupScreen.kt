@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.VpnKey
@@ -92,7 +93,8 @@ fun UnprovisionedSetupScreen(
     policy: PolicyManager,
     qrStatusBanner: Pair<Boolean, String>?,
     isEnrollingQr: Boolean,
-    onOpenQrScanner: () -> Unit
+    onOpenQrScanner: () -> Unit,
+    onOpenQrSimulator: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -192,6 +194,22 @@ fun UnprovisionedSetupScreen(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text("Abrir Scan de QR")
                             }
+                        }
+                        OutlinedButton(
+                            onClick = onOpenQrSimulator,
+                            enabled = !isEnrollingQr,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("open_qr_simulator_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Science,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Ver y Simular QR (JSON)")
                         }
                         if (qrStatusBanner != null) {
                             val (ok, msg) = qrStatusBanner

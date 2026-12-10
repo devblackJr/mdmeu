@@ -96,6 +96,7 @@ import com.example.maintenance.AdminActivity
 import com.example.ui.components.AppIconImage
 import com.example.ui.components.PinPadScreen
 import com.example.ui.components.QrScannerScreen
+import com.example.ui.components.QrSimulationScreen
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.MdmeuTheme
 import com.example.ui.theme.PgAccent
@@ -120,7 +121,8 @@ private enum class KioskScreenMode {
     PIN_AUTH_ADMIN,
     PIN_SETUP_ADMIN,
     PIN_UNLOCK_DEVICE,
-    QR_SCANNER
+    QR_SCANNER,
+    QR_SIMULATION
 }
 
 class KioskActivity : ComponentActivity() {
@@ -162,6 +164,31 @@ class KioskActivity : ComponentActivity() {
                 var isEnrollingQr by remember { mutableStateOf(false) }
                 val enrollmentManager = remember { EnrollmentManager(this) }
 
+                val handleQrPayload: (String) -> Unit = { rawQr ->
+                    screenMode = KioskScreenMode.HOME
+                    val parsed = enrollmentManager.parseQrPayload(rawQr)
+                    if (parsed == null) {
+                        qrStatusBanner = false to "Código QR inválido o sin token de enrolamiento."
+                    } else {
+                        isEnrollingQr = true
+                        qrStatusBanner = null
+                        lifecycleScope.launch {
+                            val res = withContext(Dispatchers.IO) {
+                                enrollmentManager.enrollDevice(
+                                    rawServerUrl = parsed.serverUrl,
+                                    rawToken = parsed.token,
+                                    isQrEnrollment = true
+                                )
+                            }
+                            isEnrollingQr = false
+                            qrStatusBanner = when (res) {
+                                is EnrollmentResult.Success -> true to res.message
+                                is EnrollmentResult.Failure -> false to res.message
+                            }
+                        }
+                    }
+                }
+
                 when {
                     uiState.isDeviceLocked && screenMode == KioskScreenMode.PIN_UNLOCK_DEVICE -> {
                         PinPadScreen(
@@ -182,30 +209,14 @@ class KioskActivity : ComponentActivity() {
                     }
                     screenMode == KioskScreenMode.QR_SCANNER -> {
                         QrScannerScreen(
-                            onQrDetected = { rawQr ->
-                                screenMode = KioskScreenMode.HOME
-                                val parsed = enrollmentManager.parseQrPayload(rawQr)
-                                if (parsed == null) {
-                                    qrStatusBanner = false to "Código QR inválido o sin token de enrolamiento."
-                                } else {
-                                    isEnrollingQr = true
-                                    qrStatusBanner = null
-                                    lifecycleScope.launch {
-                                        val res = withContext(Dispatchers.IO) {
-                                            enrollmentManager.enrollDevice(
-                                                rawServerUrl = parsed.serverUrl,
-                                                rawToken = parsed.token,
-                                                isQrEnrollment = true
-                                            )
-                                        }
-                                        isEnrollingQr = false
-                                        qrStatusBanner = when (res) {
-                                            is EnrollmentResult.Success -> true to res.message
-                                            is EnrollmentResult.Failure -> false to res.message
-                                        }
-                                    }
-                                }
-                            },
+                            onQrDetected = handleQrPayload,
+                            onCancel = { screenMode = KioskScreenMode.HOME },
+                            onOpenSimulator = { screenMode = KioskScreenMode.QR_SIMULATION }
+                        )
+                    }
+                    screenMode == KioskScreenMode.QR_SIMULATION -> {
+                        QrSimulationScreen(
+                            onSimulateQrDetected = handleQrPayload,
                             onCancel = { screenMode = KioskScreenMode.HOME }
                         )
                     }
@@ -216,7 +227,8 @@ class KioskActivity : ComponentActivity() {
                             policy = policy,
                             qrStatusBanner = qrStatusBanner,
                             isEnrollingQr = isEnrollingQr,
-                            onOpenQrScanner = { screenMode = KioskScreenMode.QR_SCANNER }
+                            onOpenQrScanner = { screenMode = KioskScreenMode.QR_SCANNER },
+                            onOpenQrSimulator = { screenMode = KioskScreenMode.QR_SIMULATION }
                         )
                     }
                     screenMode == KioskScreenMode.PIN_AUTH_ADMIN || screenMode == KioskScreenMode.PIN_SETUP_ADMIN -> {
