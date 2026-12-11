@@ -87,9 +87,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.lifecycleScope
-import com.example.core.EnrollmentManager
-import com.example.core.EnrollmentResult
 import com.example.core.ExtensionStatus
 import com.example.core.MdmeuStore
 import com.example.core.MdmeuUiState
@@ -101,10 +98,6 @@ import com.example.core.ReportWorker
 import com.example.kiosk.ManagedScreenCaptureService
 import com.example.sync.DeviceSyncService
 import com.example.ui.components.PinPadScreen
-import com.example.ui.components.QrSimulationScreen
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.MdmeuTheme
 import com.example.ui.theme.PgAccent
@@ -153,8 +146,6 @@ class AdminActivity : ComponentActivity() {
                 val state by MdmeuStore.state.collectAsStateWithLifecycle()
                 var currentTab by remember { mutableIntStateOf(0) }
                 var showChangePin by remember { mutableStateOf(false) }
-                var showQrSimulator by remember { mutableStateOf(false) }
-                val enrollmentManager = remember { EnrollmentManager(this) }
 
                 val permissionLauncher = rememberLauncherForActivityResult(
                     ActivityResultContracts.RequestMultiplePermissions()
@@ -169,72 +160,36 @@ class AdminActivity : ComponentActivity() {
                     MdmeuStore.refreshDeviceStatus(this)
                 }
 
-                when {
-                    showChangePin -> {
-                        PinPadScreen(
-                            isSetupMode = true,
-                            pinAuthManager = pinAuthManager,
-                            onAuthenticated = {
-                                showChangePin = false
-                                MdmeuStore.addAudit(this, "Seguridad", "PIN de administrador actualizado", true)
-                                Toast.makeText(this, "PIN actualizado", Toast.LENGTH_SHORT).show()
-                            },
-                            onCancel = { showChangePin = false }
-                        )
-                    }
-                    showQrSimulator -> {
-                        QrSimulationScreen(
-                            onSimulateQrDetected = { rawQr ->
-                                showQrSimulator = false
-                                val parsed = enrollmentManager.parseQrPayload(rawQr)
-                                if (parsed == null) {
-                                    Toast.makeText(
-                                        this,
-                                        "QR inválido o sin token de enrolamiento.",
-                                        Toast.LENGTH_LONG
-                                    ).show()
-                                } else {
-                                    Toast.makeText(this, "Simulando enrolamiento QR…", Toast.LENGTH_SHORT).show()
-                                    lifecycleScope.launch {
-                                        val res = withContext(Dispatchers.IO) {
-                                            enrollmentManager.enrollDevice(
-                                                rawServerUrl = parsed.serverUrl,
-                                                rawToken = parsed.token,
-                                                isQrEnrollment = true
-                                            )
-                                        }
-                                        val msg = when (res) {
-                                            is EnrollmentResult.Success -> res.message
-                                            is EnrollmentResult.Failure -> res.message
-                                        }
-                                        Toast.makeText(this@AdminActivity, msg, Toast.LENGTH_LONG).show()
-                                    }
+                if (showChangePin) {
+                    PinPadScreen(
+                        isSetupMode = true,
+                        pinAuthManager = pinAuthManager,
+                        onAuthenticated = {
+                            showChangePin = false
+                            MdmeuStore.addAudit(this, "Seguridad", "PIN de administrador actualizado", true)
+                            Toast.makeText(this, "PIN actualizado", Toast.LENGTH_SHORT).show()
+                        },
+                        onCancel = { showChangePin = false }
+                    )
+                } else {
+                    AdminConsoleScaffold(
+                        state = state,
+                        policy = policy,
+                        selectedTab = AdminTab.entries[currentTab],
+                        onSelectTab = { currentTab = it.ordinal },
+                        onBackToKiosk = { finish() },
+                        onOpenChangePin = { showChangePin = true },
+                        onRequestPermissions = {
+                            val perms = buildList {
+                                add(Manifest.permission.ACCESS_COARSE_LOCATION)
+                                add(Manifest.permission.ACCESS_FINE_LOCATION)
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    add(Manifest.permission.POST_NOTIFICATIONS)
                                 }
-                            },
-                            onCancel = { showQrSimulator = false }
-                        )
-                    }
-                    else -> {
-                        AdminConsoleScaffold(
-                            state = state,
-                            policy = policy,
-                            selectedTab = AdminTab.entries[currentTab],
-                            onSelectTab = { currentTab = it.ordinal },
-                            onBackToKiosk = { finish() },
-                            onOpenChangePin = { showChangePin = true },
-                            onOpenQrSimulator = { showQrSimulator = true },
-                            onRequestPermissions = {
-                                val perms = buildList {
-                                    add(Manifest.permission.ACCESS_COARSE_LOCATION)
-                                    add(Manifest.permission.ACCESS_FINE_LOCATION)
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                        add(Manifest.permission.POST_NOTIFICATIONS)
-                                    }
-                                }.toTypedArray()
-                                permissionLauncher.launch(perms)
-                            }
-                        )
-                    }
+                            }.toTypedArray()
+                            permissionLauncher.launch(perms)
+                        }
+                    )
                 }
             }
         }
@@ -255,7 +210,6 @@ private fun AdminConsoleScaffold(
     onSelectTab: (AdminTab) -> Unit,
     onBackToKiosk: () -> Unit,
     onOpenChangePin: () -> Unit,
-    onOpenQrSimulator: () -> Unit,
     onRequestPermissions: () -> Unit
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -343,8 +297,7 @@ private fun AdminConsoleScaffold(
                         AdminTab.POLICIES -> PoliciesTab(
                             state = state,
                             policy = policy,
-                            onJumpToTab = onSelectTab,
-                            onOpenQrSimulator = onOpenQrSimulator
+                            onJumpToTab = onSelectTab
                         )
                         AdminTab.BLACKLIST -> BlacklistTab(state = state, policy = policy)
                         AdminTab.DNS -> PrivateDnsTab(state = state, policy = policy)
@@ -365,8 +318,7 @@ private fun AdminConsoleScaffold(
 private fun PoliciesTab(
     state: MdmeuUiState,
     policy: PolicyManager,
-    onJumpToTab: (AdminTab) -> Unit,
-    onOpenQrSimulator: () -> Unit
+    onJumpToTab: (AdminTab) -> Unit
 ) {
     val context = LocalContext.current
     var lockReasonInput by remember { mutableStateOf("Bloqueo administrativo activo") }
@@ -424,10 +376,7 @@ private fun PoliciesTab(
         }
 
         item {
-            EnrollmentCard(
-                state = state,
-                onOpenQrSimulator = onOpenQrSimulator
-            )
+            EnrollmentCard(state = state)
         }
 
         item {

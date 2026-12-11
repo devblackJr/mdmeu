@@ -96,7 +96,6 @@ import com.example.maintenance.AdminActivity
 import com.example.ui.components.AppIconImage
 import com.example.ui.components.PinPadScreen
 import com.example.ui.components.QrScannerScreen
-import com.example.ui.components.QrSimulationScreen
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.MdmeuTheme
 import com.example.ui.theme.PgAccent
@@ -121,8 +120,7 @@ private enum class KioskScreenMode {
     PIN_AUTH_ADMIN,
     PIN_SETUP_ADMIN,
     PIN_UNLOCK_DEVICE,
-    QR_SCANNER,
-    QR_SIMULATION
+    QR_SCANNER
 }
 
 class KioskActivity : ComponentActivity() {
@@ -210,13 +208,6 @@ class KioskActivity : ComponentActivity() {
                     screenMode == KioskScreenMode.QR_SCANNER -> {
                         QrScannerScreen(
                             onQrDetected = handleQrPayload,
-                            onCancel = { screenMode = KioskScreenMode.HOME },
-                            onOpenSimulator = { screenMode = KioskScreenMode.QR_SIMULATION }
-                        )
-                    }
-                    screenMode == KioskScreenMode.QR_SIMULATION -> {
-                        QrSimulationScreen(
-                            onSimulateQrDetected = handleQrPayload,
                             onCancel = { screenMode = KioskScreenMode.HOME }
                         )
                     }
@@ -227,8 +218,7 @@ class KioskActivity : ComponentActivity() {
                             policy = policy,
                             qrStatusBanner = qrStatusBanner,
                             isEnrollingQr = isEnrollingQr,
-                            onOpenQrScanner = { screenMode = KioskScreenMode.QR_SCANNER },
-                            onOpenQrSimulator = { screenMode = KioskScreenMode.QR_SIMULATION }
+                            onOpenQrScanner = { screenMode = KioskScreenMode.QR_SCANNER }
                         )
                     }
                     screenMode == KioskScreenMode.PIN_AUTH_ADMIN || screenMode == KioskScreenMode.PIN_SETUP_ADMIN -> {
