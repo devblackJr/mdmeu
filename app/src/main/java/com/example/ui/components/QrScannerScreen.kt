@@ -1,15 +1,26 @@
 package com.example.ui.components
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.Color as AndroidColor
+import android.net.Uri
+import android.util.Size as AndroidSize
 import android.view.ViewGroup
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Canvas
@@ -27,8 +38,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.QrCodeScanner
-import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -48,6 +59,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,7 +85,12 @@ import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.PlanarYUVLuminanceSource
+import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.common.GlobalHistogramBinarizer
 import com.google.zxing.common.HybridBinarizer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -81,12 +98,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 @Composable
 fun QrScannerScreen(
     onQrDetected: (String) -> Unit,
-    onCancel: () -> Unit,
-    onOpenSimulator: (() -> Unit)? = null
+    onCancel: () -> Unit
 ) {
     BackHandler { onCancel() }
 
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var hasCameraPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
@@ -98,6 +115,27 @@ fun QrScannerScreen(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasCameraPermission = granted
+    }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val decoded = withContext(Dispatchers.IO) {
+                    decodeQrFromImageUri(context, uri)
+                }
+                if (!decoded.isNullOrBlank()) {
+                    onQrDetected(decoded)
+                } else {
+                    Toast.makeText(
+                        context,
+                        "No se detectó ningún código QR válido en la imagen.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -120,7 +158,7 @@ fun QrScannerScreen(
                     Column {
                         Text("Escanear QR de Enrolamiento", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            text = "Configura enrolamiento y ADB activo siempre",
+                            text = "Enrolamiento directo con cámara o imagen QR",
                             style = MaterialTheme.typography.labelSmall,
                             color = PgOnAccent.copy(alpha = 0.72f)
                         )
@@ -140,20 +178,22 @@ fun QrScannerScreen(
                     }
                 },
                 actions = {
-                    if (onOpenSimulator != null) {
-                        TextButton(
-                            onClick = onOpenSimulator,
-                            modifier = Modifier.testTag("qr_scanner_open_simulator_action")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Science,
-                                contentDescription = null,
-                                tint = PgOnAccent,
-                                modifier = Modifier.size(16.dp)
+                    TextButton(
+                        onClick = {
+                            photoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                             )
-                            Spacer(modifier = Modifier.size(4.dp))
-                            Text("Simular QR", color = PgOnAccent)
-                        }
+                        },
+                        modifier = Modifier.testTag("qr_scanner_pick_image_action")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Image,
+                            contentDescription = null,
+                            tint = PgOnAccent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.size(4.dp))
+                        Text("Imagen", color = PgOnAccent)
                     }
                 }
             )
@@ -216,7 +256,7 @@ fun QrScannerScreen(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "Apunta al código QR generado desde tu consola MDMEU para vincular el equipo y mantener ADB activo.",
+                            text = "Apunta al código QR generado desde tu consola MDMEU para vincular el equipo.",
                             style = MaterialTheme.typography.bodySmall,
                             color = PgOnAccent,
                             textAlign = TextAlign.Center
@@ -246,7 +286,7 @@ fun QrScannerScreen(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Habilita el acceso a la cámara para escanear el código QR de enrolamiento.",
+                        text = "Habilita el acceso a la cámara para escanear el código QR de enrolamiento o selecciona la imagen PNG del QR.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = PgOnAccent.copy(alpha = 0.78f),
                         textAlign = TextAlign.Center
@@ -261,24 +301,26 @@ fun QrScannerScreen(
                     ) {
                         Text("Permitir Cámara")
                     }
-                    if (onOpenSimulator != null) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        OutlinedButton(
-                            onClick = onOpenSimulator,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(50.dp)
-                                .testTag("qr_scanner_fallback_simulator_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Science,
-                                contentDescription = null,
-                                tint = PgOnAccent,
-                                modifier = Modifier.size(18.dp)
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = {
+                            photoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                             )
-                            Spacer(modifier = Modifier.size(8.dp))
-                            Text("Usar Vista de Prueba (Simular QR)", color = PgOnAccent)
-                        }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("qr_scanner_pick_image_fallback_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Image,
+                            contentDescription = null,
+                            tint = PgOnAccent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.size(8.dp))
+                        Text("Escanear Imagen QR", color = PgOnAccent)
                     }
                 }
             }
@@ -306,16 +348,7 @@ private fun CameraQrPreview(
         }
     }
 
-    val reader = remember {
-        MultiFormatReader().apply {
-            setHints(
-                mapOf(
-                    DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE),
-                    DecodeHintType.TRY_HARDER to true
-                )
-            )
-        }
-    }
+    val reader = remember { createQrReader() }
 
     DisposableEffect(lifecycleOwner) {
         val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
@@ -324,7 +357,16 @@ private fun CameraQrPreview(
             val preview = Preview.Builder().build().also {
                 it.surfaceProvider = previewView.surfaceProvider
             }
+            val resolutionSelector = ResolutionSelector.Builder()
+                .setResolutionStrategy(
+                    ResolutionStrategy(
+                        AndroidSize(1280, 960),
+                        ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
+                    )
+                )
+                .build()
             val analysis = ImageAnalysis.Builder()
+                .setResolutionSelector(resolutionSelector)
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .build()
                 .also { imageAnalysis ->
@@ -370,35 +412,106 @@ private fun CameraQrPreview(
     )
 }
 
+private fun createQrReader(): MultiFormatReader = MultiFormatReader().apply {
+    setHints(
+        mapOf(
+            DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE),
+            DecodeHintType.TRY_HARDER to true,
+            DecodeHintType.ALSO_INVERTED to true,
+            DecodeHintType.CHARACTER_SET to "UTF-8"
+        )
+    )
+}
+
 private fun decodeQrFromImageProxy(
     imageProxy: ImageProxy,
     reader: MultiFormatReader
 ): String? {
     val yPlane = imageProxy.planes.firstOrNull() ?: return null
-    val buffer = yPlane.buffer
-    val data = ByteArray(buffer.remaining())
-    buffer.get(data)
-
     val width = imageProxy.width
     val height = imageProxy.height
-    val rowStride = yPlane.rowStride
+    if (width <= 0 || height <= 0) return null
 
-    return try {
-        val source = PlanarYUVLuminanceSource(
-            data,
-            rowStride,
-            height,
-            0,
-            0,
-            width,
-            height,
-            false
-        )
-        val bitmap = BinaryBitmap(HybridBinarizer(source))
-        reader.decodeWithState(bitmap).text
-    } catch (_: Exception) {
-        null
-    } finally {
-        reader.reset()
+    val buffer = yPlane.buffer
+    val rowStride = yPlane.rowStride
+    val pixelStride = yPlane.pixelStride
+
+    // Compacta el plano Y a width * height para evitar errores en dispositivos cuyo
+    // último renglón no incluye padding de rowStride.
+    val compactData = ByteArray(width * height)
+    if (pixelStride == 1 && rowStride == width && buffer.remaining() >= compactData.size) {
+        buffer.get(compactData, 0, compactData.size)
+    } else {
+        val raw = ByteArray(buffer.remaining())
+        buffer.get(raw)
+        var dstIndex = 0
+        for (y in 0 until height) {
+            val rowStart = y * rowStride
+            if (pixelStride == 1) {
+                val copyLen = minOf(width, raw.size - rowStart)
+                if (copyLen > 0) {
+                    System.arraycopy(raw, rowStart, compactData, dstIndex, copyLen)
+                }
+                dstIndex += width
+            } else {
+                for (x in 0 until width) {
+                    val srcIndex = rowStart + x * pixelStride
+                    compactData[dstIndex++] = if (srcIndex < raw.size) raw[srcIndex] else 0
+                }
+            }
+        }
     }
+
+    val source = PlanarYUVLuminanceSource(
+        compactData,
+        width,
+        height,
+        0,
+        0,
+        width,
+        height,
+        false
+    )
+    return decodeSourceWithFallbacks(reader, source)
+}
+
+private fun decodeQrFromImageUri(context: Context, uri: Uri): String? {
+    val decoded = context.contentResolver.openInputStream(uri)?.use { stream ->
+        BitmapFactory.decodeStream(stream)
+    } ?: return null
+
+    // Si el PNG tiene fondo transparente, lo componemos sobre blanco para garantizar contraste.
+    val opaqueBitmap = if (decoded.hasAlpha() || decoded.config != Bitmap.Config.ARGB_8888) {
+        Bitmap.createBitmap(decoded.width, decoded.height, Bitmap.Config.ARGB_8888).also { target ->
+            val canvas = AndroidCanvas(target)
+            canvas.drawColor(AndroidColor.WHITE)
+            canvas.drawBitmap(decoded, 0f, 0f, null)
+        }
+    } else {
+        decoded
+    }
+
+    val width = opaqueBitmap.width
+    val height = opaqueBitmap.height
+    val pixels = IntArray(width * height)
+    opaqueBitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+    if (opaqueBitmap !== decoded) opaqueBitmap.recycle()
+    decoded.recycle()
+
+    val source = RGBLuminanceSource(width, height, pixels)
+    return decodeSourceWithFallbacks(createQrReader(), source)
+}
+
+private fun decodeSourceWithFallbacks(
+    reader: MultiFormatReader,
+    source: com.google.zxing.LuminanceSource
+): String? {
+    val hybrid = runCatching {
+        reader.decodeWithState(BinaryBitmap(HybridBinarizer(source))).text
+    }.also { reader.reset() }.getOrNull()
+    if (!hybrid.isNullOrBlank()) return hybrid
+
+    return runCatching {
+        reader.decodeWithState(BinaryBitmap(GlobalHistogramBinarizer(source))).text
+    }.also { reader.reset() }.getOrNull()
 }
